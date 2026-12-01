@@ -337,7 +337,19 @@ function renderTablaBoletos() {
   const tbody = document.getElementById("tabla-boletos");
   const vendidos = state.boletos.filter(b => b.vendido).length;
   document.getElementById("contador-boletos").textContent = `${state.boletos.length} boletos · ${vendidos} vendidos`;
-  tbody.innerHTML = state.boletos.map((boleto, index) => `
+  const consulta = document.getElementById("buscar-boletos").value.trim();
+  const boletosVisibles = state.boletos
+    .map((boleto, index) => ({ boleto, index }))
+    .filter(({ boleto }) => {
+      if (!consulta) return true;
+      return [
+        String(boleto.id),
+        formatearNumero(boleto.id),
+        formatearNumero(boleto.numeroA),
+        formatearNumero(boleto.numeroB)
+      ].some(numero => numero.includes(consulta));
+    });
+  tbody.innerHTML = boletosVisibles.length ? boletosVisibles.map(({ boleto, index }) => `
     <tr>
       <td>${escapeHtml(boleto.id)}</td>
       <td class="font-mono">${formatearNumero(boleto.numeroA)}</td>
@@ -351,7 +363,14 @@ function renderTablaBoletos() {
         <button class="button button--danger" type="button" onclick="eliminarBoleto(${index})">Eliminar</button>
       </td>
     </tr>
-  `).join("");
+  `).join("") : `<tr><td colspan="8" class="empty-state">No se encontraron boletos para “${escapeHtml(consulta)}”.</td></tr>`;
+}
+
+function limpiarBusquedaBoletos() {
+  const busqueda = document.getElementById("buscar-boletos");
+  busqueda.value = "";
+  renderTablaBoletos();
+  busqueda.focus();
 }
 
 function abrirDialogoBoleto() {
@@ -932,14 +951,14 @@ function consultarBoleto() {
   const input = document.getElementById("input-folio");
   const contenedor = document.getElementById("resultado-consulta");
   const valor = input.value.trim();
-  if (!/^\d{5}$/.test(valor)) {
-    contenedor.innerHTML = `<div class="result-card result-card--warning"><div class="result-card__icon">⚠️</div><h2>Escribe las cinco cifras</h2><p>El número debe contener exactamente cinco dígitos, por ejemplo: 00280 o 01381.</p></div>`;
+  if (!/^\d{4}$/.test(valor)) {
+    contenedor.innerHTML = `<div class="result-card result-card--warning"><div class="result-card__icon">⚠️</div><h2>Escribe las cuatro cifras</h2><p>El número debe contener exactamente las cuatro cifras impresas en tu boleto.</p></div>`;
     input.focus();
     input.select();
     return;
   }
   if (!numeroValido(valor)) {
-    contenedor.innerHTML = `<div class="result-card result-card--warning"><div class="result-card__icon">⚠️</div><h2>Escribe un número válido</h2><p>Debe tener exactamente cuatro cifras y estar dentro del rango configurado.</p></div>`;
+    contenedor.innerHTML = `<div class="result-card result-card--warning"><div class="result-card__icon">⚠️</div><h2>Escribe un número válido</h2><p>Verifica que las cuatro cifras estén dentro del rango configurado.</p></div>`;
     return;
   }
   const numero = Number(valor);
@@ -1263,7 +1282,7 @@ async function init() {
 
   const inputFolio = document.getElementById("input-folio");
   inputFolio.addEventListener("input", () => {
-    inputFolio.value = inputFolio.value.replace(/\D/g, "").slice(0, 5);
+    inputFolio.value = inputFolio.value.replace(/\D/g, "").slice(0, 4);
   });
 
   setInterval(async () => {

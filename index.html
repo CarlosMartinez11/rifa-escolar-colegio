@@ -12,7 +12,7 @@
   <meta property="og:description" content="Consulta los resultados oficiales de la rifa del Liceo Carl Ransom Rogers.">
   <meta property="og:image" content="assets/escudo-liceo.png">
   <title>Rifa escolar | Consulta de resultados</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=33-consulta-4-digitos">
 </head>
 <body>
   <header class="topbar">
@@ -38,10 +38,10 @@
         <form id="form-consulta" class="search-form" novalidate>
           <label for="input-folio">Número del boleto</label>
           <div class="search-form__row">
-            <input id="input-folio" name="folio" type="text" inputmode="numeric" pattern="[0-9]{5}" minlength="5" maxlength="5" required autocomplete="off" placeholder="Ej. 01381" aria-describedby="ayuda-folio">
+            <input id="input-folio" name="folio" type="text" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" required autocomplete="off" placeholder="Ej. 1381" aria-describedby="ayuda-folio">
             <button class="button button--primary" type="submit">Consultar</button>
           </div>
-          <small id="ayuda-folio">Escribe las cinco cifras de tu boleto, incluidos los ceros iniciales.</small>
+          <small id="ayuda-folio">Escribe las cuatro cifras impresas en tu boleto.</small>
         </form>
         <div id="resultado-consulta" class="result" aria-live="polite"></div>
       </div>
@@ -52,10 +52,19 @@
           <li>Se toman las últimas cuatro cifras de cada número premiado.</li>
           <li>Si quedan fuera del rango, se prueban las últimas tres cifras en bloques de mil.</li>
           <li>Solo participan los boletos vendidos y pagados.</li>
-          <li>Si los dos folios de un boleto resultan seleccionados, solo se considera uno como ganador; el segundo se descarta y se realiza una nueva selección.</li>
+          <li>En caso de que los dos números de un mismo boleto resulten seleccionados, se tomará en cuenta únicamente uno para la asignación del premio. Para completar los premios restantes, se continuará con los siguientes resultados conforme a las reglas de la rifa.</li>
           <li>Si no se completa el total de premios con las reglas anteriores, los lugares restantes se asignan al siguiente boleto vendido disponible en orden, sin repetir boletos.</li>
         </ol>
       </div>
+      <aside class="card legal-notice legal-notice--warning" aria-labelledby="aviso-alcance-titulo">
+        <div class="legal-notice__heading">
+          <span class="legal-notice__icon" aria-hidden="true">!</span>
+          <h2 id="aviso-alcance-titulo">Aviso importante sobre el alcance de esta plataforma</h2>
+        </div>
+        <p>Esta plataforma tiene como única finalidad facilitar la consulta de información relacionada con la rifa, incluyendo números participantes, boletos vendidos, asignaciones y resultados publicados.</p>
+        <p>La información presentada es de carácter exclusivamente informativo. La plataforma no organiza, determina, valida ni interviene en el proceso de selección de ganadores. La determinación oficial de los resultados corresponde exclusivamente a los responsables y organizadores del sorteo.</p>
+        <p>El uso de esta plataforma es únicamente como medio de consulta y apoyo para facilitar el acceso a la información.</p>
+      </aside>
     </section>
     <section id="section-admin" class="section hidden">
       <div id="admin-login" class="login-card card">
@@ -83,6 +92,14 @@
             </div>
           </div>
           <p class="csv-format">CSV compatible con columnas reordenadas, como <code>id,numeroA,numeroB,vendido,nombre,telefono,fecha de pago,quien recibio</code>.</p>
+          <div class="ticket-search" role="search">
+            <label for="buscar-boletos">Buscar boleto por ID o número</label>
+            <div class="ticket-search__row">
+              <input id="buscar-boletos" type="search" inputmode="numeric" autocomplete="off" placeholder="Ingresa el ID, número A o número B" aria-describedby="ayuda-busqueda-boletos" oninput="renderTablaBoletos()">
+              <button class="button button--ghost" type="button" onclick="limpiarBusquedaBoletos()">Limpiar búsqueda</button>
+            </div>
+            <small id="ayuda-busqueda-boletos">La búsqueda también encuentra coincidencias parciales.</small>
+          </div>
           <div class="table-wrap"><table><thead><tr><th>ID</th><th>Núm. A</th><th>Núm. B</th><th>Estado</th><th>Titular</th><th>Fecha de pago</th><th>Recibió el pago</th><th></th></tr></thead><tbody id="tabla-boletos"></tbody></table></div>
         </div>
         <div id="admin-tab-resultados" class="card admin-card hidden">
@@ -143,6 +160,6 @@
   </dialog>
   <section id="print-dossier" class="print-dossier" aria-hidden="true"></section>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=31-expediente-5-digitos"></script>
+  <script src="app.js?v=33-consulta-4-digitos"></script>
 </body>
 </html>
