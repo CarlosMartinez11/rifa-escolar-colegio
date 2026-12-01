@@ -273,6 +273,7 @@ function renderIdentidad() {
 
 function renderInformacionEntrega() {
   const contenedor = document.getElementById("informacion-entrega");
+  const sorteo = String(state.nombreSorteo || "").trim();
   const fecha = state.fechaEntrega
     ? new Date(`${state.fechaEntrega}T12:00:00`).toLocaleDateString("es-MX", {
         year: "numeric",
@@ -284,13 +285,14 @@ function renderInformacionEntrega() {
     .split(/\r?\n/)
     .map(linea => linea.trim())
     .filter(Boolean);
-  if (!fecha && !requisitos.length) {
+  if (!sorteo && !fecha && !requisitos.length) {
     contenedor.classList.add("hidden");
     contenedor.innerHTML = "";
     return;
   }
   contenedor.innerHTML = `
-    <h2>Entrega de premios</h2>
+    <h2>Información del sorteo</h2>
+    ${sorteo ? `<p><strong>Sorteo:</strong> ${escapeHtml(sorteo)}</p>` : ""}
     ${fecha ? `<p><strong>Fecha:</strong> ${escapeHtml(fecha)}</p>` : ""}
     ${requisitos.length ? `<p><strong>Requisitos:</strong></p><ul>${requisitos.map(requisito => `<li>${escapeHtml(requisito)}</li>`).join("")}</ul>` : ""}
   `;
@@ -627,6 +629,7 @@ function guardarResultados() {
   recalcularRangoResultados();
   guardarEstado();
   calcularGanadoresAutomatico();
+  renderInformacionEntrega();
   const enRango = state.resultadosLoteria.filter(r => r.enRango).length;
   const preview = document.getElementById("preview-resultados");
   preview.innerHTML = `Se guardaron ${state.resultadosLoteria.length} números. ${enRango} tienen últimas cuatro cifras dentro del rango configurado.`;
