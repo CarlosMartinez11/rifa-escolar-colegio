@@ -33,14 +33,15 @@
         <div><p class="eyebrow">Consulta pública</p><h1>¿Tu boleto resultó ganador?</h1><p>Ingresa cualquiera de los dos números impresos en tu boleto físico.</p></div>
         <div class="hero__status" id="estado-sorteo">Sorteo pendiente</div>
       </div>
+      <div id="informacion-entrega" class="card delivery-info hidden" aria-live="polite"></div>
       <div class="card consulta-card">
         <form id="form-consulta" class="search-form" novalidate>
           <label for="input-folio">Número del boleto</label>
           <div class="search-form__row">
-            <input id="input-folio" name="folio" type="text" inputmode="numeric" pattern="[0-9]{4}" minlength="4" maxlength="4" required autocomplete="off" placeholder="Ej. 1381" aria-describedby="ayuda-folio">
+            <input id="input-folio" name="folio" type="text" inputmode="numeric" pattern="[0-9]{5}" minlength="5" maxlength="5" required autocomplete="off" placeholder="Ej. 01381" aria-describedby="ayuda-folio">
             <button class="button button--primary" type="submit">Consultar</button>
           </div>
-          <small id="ayuda-folio">Escribe las cuatro cifras de tu boleto.</small>
+          <small id="ayuda-folio">Escribe las cinco cifras de tu boleto, incluidos los ceros iniciales.</small>
         </form>
         <div id="resultado-consulta" class="result" aria-live="polite"></div>
       </div>
@@ -64,6 +65,7 @@
       </div>
       <div id="admin-panel" class="hidden">
         <div class="admin-heading"><div><p class="eyebrow">Panel de administración</p><h1>Gestión de la rifa</h1></div><button class="button button--ghost" type="button" onclick="cerrarSesionAdmin()">Cerrar sesión</button></div>
+        <div class="admin-document-action"><button class="button button--secondary" type="button" onclick="imprimirExpediente()">Imprimir expediente / Guardar como PDF</button></div>
         <div class="tabs card" role="tablist">
           <button class="tab active" id="tab-boletos" type="button" role="tab" onclick="mostrarTabAdmin('boletos')">Boletos vendidos</button>
           <button class="tab" id="tab-resultados" type="button" role="tab" onclick="mostrarTabAdmin('resultados')">Resultados</button>
@@ -80,8 +82,8 @@
               <input id="file-boletos" class="hidden" type="file" accept=".csv,text/csv" onchange="cargarCSVBoletos(event)">
             </div>
           </div>
-          <p class="csv-format">Formato: <code>id,numeroA,numeroB,vendido,nombre,telefono</code></p>
-          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Núm. A</th><th>Núm. B</th><th>Estado</th><th>Titular</th><th></th></tr></thead><tbody id="tabla-boletos"></tbody></table></div>
+          <p class="csv-format">CSV compatible con columnas reordenadas, como <code>id,numeroA,numeroB,vendido,nombre,telefono,fecha de pago,quien recibio</code>.</p>
+          <div class="table-wrap"><table><thead><tr><th>ID</th><th>Núm. A</th><th>Núm. B</th><th>Estado</th><th>Titular</th><th>Fecha de pago</th><th>Recibió el pago</th><th></th></tr></thead><tbody id="tabla-boletos"></tbody></table></div>
         </div>
         <div id="admin-tab-resultados" class="card admin-card hidden">
           <h2>Números oficiales</h2>
@@ -99,13 +101,17 @@
           <h2>Configuración</h2>
           <div class="grid">
             <div><label for="cfg-nombre">Nombre del colegio</label><input id="cfg-nombre" type="text"></div>
-            <div><label for="cfg-min">Número mínimo</label><input id="cfg-min" type="number" min="0" max="9999"></div>
-            <div><label for="cfg-max">Número máximo</label><input id="cfg-max" type="number" min="0" max="9999"></div>
+            <div><label for="cfg-min">Número mínimo</label><input id="cfg-min" type="number" min="0" max="99999"></div>
+            <div><label for="cfg-max">Número máximo</label><input id="cfg-max" type="number" min="0" max="99999"></div>
             <div><label for="cfg-premios">Cantidad de premios</label><input id="cfg-premios" type="number" min="1" max="500"></div>
+            <div><label for="cfg-fecha-entrega">Fecha de entrega de premios</label><input id="cfg-fecha-entrega" type="date"></div>
             <div><label for="cfg-password">Nueva contraseña</label><input id="cfg-password" type="password" placeholder="Vacía para no cambiar"></div>
             <div><label for="file-logo">Logo del colegio</label><input id="file-logo" type="file" accept="image/png,image/jpeg,image/webp"></div>
           </div>
           <label for="cfg-lista-premios">Lista de premios, uno por línea</label><textarea id="cfg-lista-premios" rows="8"></textarea>
+          <label for="cfg-requisitos-entrega">Requisitos para recibir el premio, uno por línea</label><textarea id="cfg-requisitos-entrega" rows="4" placeholder="Identificación oficial&#10;Boleto ganador"></textarea>
+          <label for="cfg-avisos">Avisos y condiciones, uno por línea</label><textarea id="cfg-avisos" rows="4"></textarea>
+          <label for="cfg-restricciones">Restricciones, una por línea</label><textarea id="cfg-restricciones" rows="4"></textarea>
           <div class="toolbar__actions">
             <button class="button button--primary" type="button" onclick="guardarConfiguracion()">Guardar configuración</button>
             <button class="button button--secondary" type="button" onclick="exportarTodo()">Exportar respaldo JSON</button>
@@ -124,16 +130,19 @@
       <input id="boleto-index" type="hidden">
       <div class="grid">
         <div><label for="boleto-id">ID o folio físico</label><input id="boleto-id" type="number" min="1" required></div>
-        <div><label for="boleto-a">Número A</label><input id="boleto-a" type="text" inputmode="numeric" maxlength="4" required></div>
-        <div><label for="boleto-b">Número B</label><input id="boleto-b" type="text" inputmode="numeric" maxlength="4" required></div>
+        <div><label for="boleto-a">Número A</label><input id="boleto-a" type="text" inputmode="numeric" pattern="[0-9]{5}" minlength="5" maxlength="5" required></div>
+        <div><label for="boleto-b">Número B</label><input id="boleto-b" type="text" inputmode="numeric" pattern="[0-9]{5}" minlength="5" maxlength="5" required></div>
         <div class="checkbox-row"><input id="boleto-vendido" type="checkbox" checked><label for="boleto-vendido">Vendido y pagado</label></div>
         <div><label for="boleto-nombre">Nombre del comprador</label><input id="boleto-nombre" type="text"></div>
         <div><label for="boleto-telefono">Teléfono</label><input id="boleto-telefono" type="tel"></div>
+        <div><label for="boleto-fecha-pago">Fecha de pago</label><input id="boleto-fecha-pago" type="text" placeholder="dd/mm/aaaa"></div>
+        <div><label for="boleto-quien-recibio">Quién recibió el pago</label><input id="boleto-quien-recibio" type="text"></div>
       </div>
       <div class="dialog__actions"><button class="button button--ghost" type="button" onclick="cerrarDialogoBoleto()">Cancelar</button><button class="button button--primary" type="submit">Guardar</button></div>
     </form>
   </dialog>
+  <section id="print-dossier" class="print-dossier" aria-hidden="true"></section>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=30-premios-final"></script>
+  <script src="app.js?v=31-expediente-5-digitos"></script>
 </body>
 </html>
