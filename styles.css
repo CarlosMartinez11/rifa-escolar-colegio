@@ -284,6 +284,17 @@ input:focus,textarea:focus{
 .toolbar__actions{display:flex;flex-wrap:wrap;gap:8px}
 .muted{color:var(--muted)}
 .csv-format{color:var(--muted);font-size:13px}
+.ticket-search{margin:18px 0}
+.ticket-search label{display:block;margin-bottom:8px;font-weight:750}
+.ticket-search__row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.ticket-search small{display:block;margin-top:7px;color:var(--muted);font-size:12px}
+.empty-state{padding:18px;text-align:center;color:var(--muted);white-space:normal}
+.legal-notice{margin-top:20px}
+.legal-notice--warning{border:2px solid #d89a12;background:#fff8e6}
+.legal-notice__heading{display:flex;align-items:center;gap:12px}
+.legal-notice__heading h2{margin:0;color:#754800;font-size:19px}
+.legal-notice__icon{display:grid;flex:0 0 30px;height:30px;place-items:center;border-radius:50%;background:#d89a12;color:#fff;font-size:20px;font-weight:900}
+.legal-notice p{margin:12px 0 0;color:#654f2a;line-height:1.65}
 .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
 table{width:100%;border-collapse:collapse}
 th,td{padding:11px 12px;border-bottom:1px solid #edf1f5;text-align:left;white-space:nowrap}
@@ -439,6 +450,8 @@ tbody tr:last-child td{border-bottom:0}
   .toolbar{align-items:flex-start;flex-direction:column}
   .toolbar__actions{width:100%}
   .toolbar__actions .button{flex:1 1 180px}
+  .ticket-search__row{grid-template-columns:1fr}
+  .ticket-search__row .button{min-height:48px}
   .grid{grid-template-columns:1fr}
   th,td{padding-inline:8px}
   .winner-celebration{padding:22px 14px}
