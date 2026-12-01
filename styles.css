@@ -289,7 +289,7 @@ input:focus,textarea:focus{
 .ticket-search__row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
 .ticket-search small{display:block;margin-top:7px;color:var(--muted);font-size:12px}
 .empty-state{padding:18px;text-align:center;color:var(--muted);white-space:normal}
-.legal-notice{margin-top:20px}
+.legal-notice{margin-top:20px;padding:20px 24px}
 .legal-notice--warning{border:2px solid #d89a12;background:#fff8e6}
 .legal-notice__heading{display:flex;align-items:center;gap:12px}
 .legal-notice__heading h2{margin:0;color:#754800;font-size:19px}
@@ -452,6 +452,7 @@ tbody tr:last-child td{border-bottom:0}
   .toolbar__actions .button{flex:1 1 180px}
   .ticket-search__row{grid-template-columns:1fr}
   .ticket-search__row .button{min-height:48px}
+  .legal-notice{padding:18px}
   .grid{grid-template-columns:1fr}
   th,td{padding-inline:8px}
   .winner-celebration{padding:22px 14px}
