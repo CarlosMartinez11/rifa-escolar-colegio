@@ -133,6 +133,10 @@ button{cursor:pointer}
   box-shadow:0 16px 42px rgba(30,55,82,.075);
 }
 .consulta-card{padding:clamp(24px,5vw,42px)}
+.delivery-info{margin-bottom:16px;padding:20px 24px}
+.delivery-info h2{margin:0 0 8px;font-size:18px}
+.delivery-info p{margin:6px 0;color:var(--muted)}
+.delivery-info ul{margin:5px 0 0;padding-left:22px;color:var(--muted);line-height:1.6}
 .search-form label,.admin-card label,.login-card label{
   display:block;
   margin-bottom:9px;
@@ -250,6 +254,7 @@ input:focus,textarea:focus{
 }
 .login-card form{display:grid;gap:12px;text-align:left}
 .admin-heading{align-items:center}
+.admin-document-action{display:flex;justify-content:flex-end;margin-bottom:12px}
 .tabs{
   display:grid;
   grid-template-columns:repeat(4,1fr);
@@ -452,4 +457,29 @@ tbody tr:last-child td{border-bottom:0}
   #section-resultados{display:block!important}
   .container{width:100%}
   .winner-row{break-inside:avoid;border-color:#bbb;box-shadow:none}
+}
+
+.print-dossier{display:none}
+body.imprimiendo-expediente{background:#fff;color:#111}
+body.imprimiendo-expediente>.print-dossier{display:block}
+
+@media print{
+  body.imprimiendo-expediente>*:not(#print-dossier){display:none!important}
+  body.imprimiendo-expediente>#print-dossier{display:block!important}
+  .print-dossier{font-family:Arial,sans-serif;font-size:10pt;line-height:1.4;color:#111}
+  .dossier-header{text-align:center;margin-bottom:24px}
+  .dossier-header h1{font-size:20pt;margin-bottom:8px}
+  .dossier-header p{margin:4px 0}
+  .print-dossier h2{font-size:13pt;margin:20px 0 8px;break-after:avoid}
+  .dossier-table{width:100%;margin-bottom:16px;font-size:8.5pt;table-layout:auto}
+  .dossier-table th,.dossier-table td{padding:5px;border:1px solid #999;white-space:normal;vertical-align:top}
+  .dossier-table th{position:static;background:#eee;text-transform:none}
+  .print-dossier li{margin-bottom:4px}
+  .receipt-page{break-before:page;page-break-before:always;min-height:90vh;padding:12mm 8mm}
+  .receipt-page h2{text-align:center;margin:0 0 32px}
+  .receipt-page p{margin:16px 0}
+  .receipt-name{border-bottom:1px solid #111;padding:12px 0;font-size:15pt;font-weight:bold}
+  .receipt-signatures{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:100px;text-align:center}
+  .receipt-signatures div{border-top:1px solid #111;padding-top:8px}
+  .receipt-date{margin-top:42px!important}
 }

@@ -12,6 +12,10 @@ const estadoInicial = {
   nombreColegio: "Liceo Carl Ransom Rogers",
   logo: "",
   config: { min: 1, max: 2840, numPremios: 30, premios: [] },
+  fechaEntrega: "",
+  requisitosEntrega: "",
+  avisos: "",
+  restricciones: "",
   boletos: [],
   resultadosLoteria: [],
   nombreSorteo: "",
@@ -32,12 +36,12 @@ function escapeHtml(value) {
 }
 
 function formatearNumero(numero) {
-  const valor = Number(numero);
-  return Number.isFinite(valor) ? String(valor).padStart(4, "0").slice(-4) : "----";
+  const valor = String(numero ?? "").trim();
+  return /^\d{1,5}$/.test(valor) ? valor.padStart(5, "0") : "-----";
 }
 
 function numeroValido(value) {
-  return /^\d{1,4}$/.test(String(value).trim()) && Number(value) >= 0 && Number(value) <= 9999;
+  return /^\d{1,5}$/.test(String(value).trim()) && Number(value) >= 0 && Number(value) <= 99999;
 }
 
 function mostrarToast(mensaje) {
@@ -67,11 +71,13 @@ function normalizarEstado(data) {
     b && numeroValido(b.numeroA) && numeroValido(b.numeroB)
   ).map((b, i) => ({
     id: Number.isInteger(Number(b.id)) ? Number(b.id) : i + 1,
-    numeroA: Number(b.numeroA),
-    numeroB: Number(b.numeroB),
+    numeroA: formatearNumero(b.numeroA),
+    numeroB: formatearNumero(b.numeroB),
     vendido: Boolean(b.vendido),
     nombre: String(b.nombre || ""),
-    telefono: String(b.telefono || "")
+    telefono: String(b.telefono || ""),
+    fechaPago: String(b.fechaPago || ""),
+    quienRecibio: String(b.quienRecibio || "")
   })) : [];
   merge.resultadosLoteria = Array.isArray(merge.resultadosLoteria) ? merge.resultadosLoteria : [];
   merge.ganadores = Array.isArray(merge.ganadores) ? merge.ganadores : [];
@@ -79,6 +85,10 @@ function normalizarEstado(data) {
   merge.ajustesAsignacion = Array.isArray(merge.ajustesAsignacion) ? merge.ajustesAsignacion : [];
   merge.nombreColegio = String(merge.nombreColegio || "Liceo Carl Ransom Rogers");
   merge.logo = typeof merge.logo === "string" ? merge.logo : "";
+  merge.fechaEntrega = String(merge.fechaEntrega || "");
+  merge.requisitosEntrega = String(merge.requisitosEntrega || "");
+  merge.avisos = String(merge.avisos || "");
+  merge.restricciones = String(merge.restricciones || "");
   recalcularRangoResultados(merge);
   return merge;
 }
@@ -150,7 +160,9 @@ async function publicarEstadoRemoto() {
     ? estadoPublico.boletos.map(boleto => ({
         ...boleto,
         nombre: "",
-        telefono: ""
+      telefono: "",
+      fechaPago: "",
+      quienRecibio: ""
       }))
     : [];
   estadoPublico.ganadores = Array.isArray(estadoPublico.ganadores)
@@ -259,6 +271,32 @@ function renderIdentidad() {
   }
 }
 
+function renderInformacionEntrega() {
+  const contenedor = document.getElementById("informacion-entrega");
+  const fecha = state.fechaEntrega
+    ? new Date(`${state.fechaEntrega}T12:00:00`).toLocaleDateString("es-MX", {
+        year: "numeric",
+        month: "long",
+        day: "numeric"
+      })
+    : "";
+  const requisitos = state.requisitosEntrega
+    .split(/\r?\n/)
+    .map(linea => linea.trim())
+    .filter(Boolean);
+  if (!fecha && !requisitos.length) {
+    contenedor.classList.add("hidden");
+    contenedor.innerHTML = "";
+    return;
+  }
+  contenedor.innerHTML = `
+    <h2>Entrega de premios</h2>
+    ${fecha ? `<p><strong>Fecha:</strong> ${escapeHtml(fecha)}</p>` : ""}
+    ${requisitos.length ? `<p><strong>Requisitos:</strong></p><ul>${requisitos.map(requisito => `<li>${escapeHtml(requisito)}</li>`).join("")}</ul>` : ""}
+  `;
+  contenedor.classList.remove("hidden");
+}
+
 function renderEstadoSorteo() {
   const estado = document.getElementById("estado-sorteo");
   estado.classList.add("hidden");
@@ -304,6 +342,8 @@ function renderTablaBoletos() {
       <td class="font-mono">${formatearNumero(boleto.numeroB)}</td>
       <td><span class="status ${boleto.vendido ? "status--sold" : "status--available"}">${boleto.vendido ? "Vendido" : "Disponible"}</span></td>
       <td>${escapeHtml(boleto.nombre || "—")}</td>
+      <td>${escapeHtml(boleto.fechaPago || "—")}</td>
+      <td>${escapeHtml(boleto.quienRecibio || "—")}</td>
       <td>
         <button class="button button--ghost" type="button" onclick="editarBoleto(${index})">Editar</button>
         <button class="button button--danger" type="button" onclick="eliminarBoleto(${index})">Eliminar</button>
@@ -340,6 +380,8 @@ function editarBoleto(index) {
   document.getElementById("boleto-vendido").checked = b.vendido;
   document.getElementById("boleto-nombre").value = b.nombre;
   document.getElementById("boleto-telefono").value = b.telefono;
+  document.getElementById("boleto-fecha-pago").value = b.fechaPago;
+  document.getElementById("boleto-quien-recibio").value = b.quienRecibio;
   document.getElementById("dialog-boleto").showModal();
 }
 
@@ -360,7 +402,7 @@ document.getElementById("form-boleto").addEventListener("submit", event => {
   const numeroB = document.getElementById("boleto-b").value.trim();
   const id = Number(document.getElementById("boleto-id").value);
   if (!Number.isInteger(id) || id < 1 || !numeroValido(numeroA) || !numeroValido(numeroB)) {
-    mostrarToast("Revisa el folio y los dos números de cuatro cifras.");
+    mostrarToast("Revisa el folio y los dos números de cinco cifras.");
     return;
   }
   if (state.boletos.some((b, i) => String(i) !== indexText && b.id === id)) {
@@ -369,11 +411,13 @@ document.getElementById("form-boleto").addEventListener("submit", event => {
   }
   const boleto = {
     id,
-    numeroA: Number(numeroA),
-    numeroB: Number(numeroB),
+    numeroA: formatearNumero(numeroA),
+    numeroB: formatearNumero(numeroB),
     vendido: document.getElementById("boleto-vendido").checked,
     nombre: document.getElementById("boleto-nombre").value.trim(),
-    telefono: document.getElementById("boleto-telefono").value.trim()
+    telefono: document.getElementById("boleto-telefono").value.trim(),
+    fechaPago: document.getElementById("boleto-fecha-pago").value.trim(),
+    quienRecibio: document.getElementById("boleto-quien-recibio").value.trim()
   };
   if (indexText === "") state.boletos.push(boleto);
   else state.boletos[Number(indexText)] = boleto;
@@ -385,15 +429,19 @@ document.getElementById("form-boleto").addEventListener("submit", event => {
 });
 
 function parseCSV(texto) {
+  texto = String(texto).replace(/^\uFEFF/, "");
+  const delimitador = detectarDelimitadorCSV(texto);
   const filas = [];
   let fila = [], campo = "", entreComillas = false;
   for (let i = 0; i < texto.length; i++) {
     const char = texto[i];
     if (char === '"' && entreComillas && texto[i + 1] === '"') {
       campo += '"'; i++;
-    } else if (char === '"') {
-      entreComillas = !entreComillas;
-    } else if (char === "," && !entreComillas) {
+    } else if (char === '"' && entreComillas) {
+      entreComillas = false;
+    } else if (char === '"' && campo.trim() === "") {
+      entreComillas = true;
+    } else if (char === delimitador && !entreComillas) {
       fila.push(campo.trim()); campo = "";
     } else if ((char === "\n" || char === "\r") && !entreComillas) {
       if (char === "\r" && texto[i + 1] === "\n") i++;
@@ -404,9 +452,57 @@ function parseCSV(texto) {
       campo += char;
     }
   }
+  if (entreComillas) throw new Error("El CSV contiene una comilla sin cerrar.");
   fila.push(campo.trim());
   if (fila.some(valor => valor !== "")) filas.push(fila);
   return filas;
+}
+
+function detectarDelimitadorCSV(texto) {
+  let entreComillas = false;
+  const conteos = { ",": 0, ";": 0, "\t": 0 };
+  for (let i = 0; i < texto.length; i++) {
+    const caracter = texto[i];
+    if (caracter === '"' && entreComillas && texto[i + 1] === '"') {
+      i++;
+    } else if (caracter === '"') {
+      entreComillas = !entreComillas;
+    } else if (!entreComillas && (caracter === "\n" || caracter === "\r")) {
+      break;
+    } else if (!entreComillas && Object.prototype.hasOwnProperty.call(conteos, caracter)) {
+      conteos[caracter]++;
+    }
+  }
+  return Object.entries(conteos).sort((a, b) => b[1] - a[1])[0][0];
+}
+
+function normalizarEncabezadoCSV(valor) {
+  return String(valor)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function obtenerIndicesCSV(encabezados) {
+  const alias = {
+    id: ["id", "folio", "folio fisico", "id boleto", "boleto id"],
+    numeroA: ["numeroa", "numero a", "num a", "numero 1", "folio a", "boleto a", "numero"],
+    numeroB: ["numerob", "numero b", "num b", "numero 2", "folio b", "boleto b"],
+    vendido: ["vendido", "estado", "pagado", "estatus"],
+    nombre: ["nombre", "titular", "participante", "comprador", "nombre comprador"],
+    telefono: ["telefono", "celular", "movil", "phone"],
+    fechaPago: ["fechapago", "fecha de pago", "fecha pago", "fehca de pago", "date paid", "payment date"],
+    quienRecibio: ["quienrecibio", "quien recibio", "quien recibio el pago", "recibido por", "quien cobro", "cobrado por", "received by"]
+  };
+  const normalizados = encabezados.map(normalizarEncabezadoCSV);
+  const indices = {};
+  Object.entries(alias).forEach(([campo, nombres]) => {
+    const indice = normalizados.findIndex(nombre => nombres.includes(nombre));
+    if (indice >= 0) indices[campo] = indice;
+  });
+  return indices;
 }
 
 function cargarCSVBoletos(event) {
@@ -414,29 +510,68 @@ function cargarCSVBoletos(event) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = () => {
-    const filas = parseCSV(String(reader.result));
-    if (filas.length && /id/i.test(filas[0][0])) filas.shift();
-    const nuevos = [];
-    const ids = new Set();
+    let nuevos = [];
     let errores = 0;
-    filas.forEach((parts, i) => {
-      const id = Number(parts[0]) || i + 1;
-      const numeroA = Number(String(parts[1] || "").trim());
-      const numeroB = Number(String(parts[2] || "").trim());
-      if (!numeroValido(numeroA) || !numeroValido(numeroB) || ids.has(id)) {
-        errores++;
-        return;
+    try {
+      const bytes = new Uint8Array(reader.result);
+      let texto;
+      if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+        texto = new TextDecoder("utf-16le").decode(bytes);
+      } else if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+        texto = new TextDecoder("utf-16be").decode(bytes);
+      } else {
+        try {
+          texto = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        } catch {
+          texto = new TextDecoder("windows-1252").decode(bytes);
+        }
       }
-      ids.add(id);
-      nuevos.push({
-        id,
-        numeroA,
-        numeroB,
-        vendido: /^s|^1|pagado/i.test(String(parts[3] || "sí").trim()),
-        nombre: parts[4] || "",
-        telefono: parts[5] || ""
+      const filas = parseCSV(texto);
+      const indices = filas.length ? obtenerIndicesCSV(filas[0]) : {};
+      const tieneEncabezados = indices.numeroA !== undefined && indices.numeroB !== undefined;
+      if (tieneEncabezados) filas.shift();
+      const columnas = tieneEncabezados
+        ? indices
+        : { id: 0, numeroA: 1, numeroB: 2, vendido: 3, nombre: 4, telefono: 5, fechaPago: 6, quienRecibio: 7 };
+      const ids = new Set();
+      let siguienteId = 1;
+      filas.forEach(parts => {
+        const idTexto = columnas.id === undefined ? "" : String(parts[columnas.id] || "").trim();
+        const id = idTexto ? Number(idTexto) : siguienteId;
+        const numeroATexto = String(parts[columnas.numeroA] || "").trim();
+        const numeroBTexto = String(parts[columnas.numeroB] || "").trim();
+        const numeroA = numeroValido(numeroATexto) ? formatearNumero(numeroATexto) : "";
+        const numeroB = numeroValido(numeroBTexto) ? formatearNumero(numeroBTexto) : "";
+        const estadoTexto = columnas.vendido === undefined
+          ? ""
+          : normalizarEncabezadoCSV(parts[columnas.vendido]);
+        const vendido = estadoTexto
+          ? ["si", "s", "yes", "true", "1", "vendido", "pagado", "paid"].includes(estadoTexto)
+          : true;
+        const estadoNoVendidoValido = ["no", "n", "false", "0", "no vendido", "no pagado", "disponible", "pendiente", "unpaid"];
+        if (!Number.isInteger(id) || id < 1 || !numeroA || !numeroB || ids.has(id) ||
+            (estadoTexto && !vendido && !estadoNoVendidoValido.includes(estadoTexto))) {
+          errores++;
+          return;
+        }
+        ids.add(id);
+        siguienteId = Math.max(siguienteId, id + 1);
+        nuevos.push({
+          id,
+          numeroA,
+          numeroB,
+          vendido,
+          nombre: columnas.nombre === undefined ? "" : String(parts[columnas.nombre] || ""),
+          telefono: columnas.telefono === undefined ? "" : String(parts[columnas.telefono] || ""),
+          fechaPago: columnas.fechaPago === undefined ? "" : String(parts[columnas.fechaPago] || "").trim(),
+          quienRecibio: columnas.quienRecibio === undefined ? "" : String(parts[columnas.quienRecibio] || "").trim()
+        });
       });
-    });
+    } catch (error) {
+      mostrarToast(error.message || "No se pudo leer el archivo CSV.");
+      event.target.value = "";
+      return;
+    }
     if (!nuevos.length) {
       mostrarToast("No se pudo cargar ningún boleto válido.");
       event.target.value = "";
@@ -450,13 +585,22 @@ function cargarCSVBoletos(event) {
     mostrarToast(`${nuevos.length} boletos cargados.`);
     event.target.value = "";
   };
-  reader.readAsText(file, "UTF-8");
+  reader.readAsArrayBuffer(file);
 }
 
 function exportarBoletos() {
-  const filas = [["id", "numeroA", "numeroB", "vendido", "nombre", "telefono"]];
-  state.boletos.forEach(b => filas.push([b.id, formatearNumero(b.numeroA), formatearNumero(b.numeroB), b.vendido ? "Sí" : "No", b.nombre || "", b.telefono || ""]));
-  const csv = filas.map(fila => fila.map(valor => `"${String(valor).replaceAll('"', '""')}"`).join(",")).join("\r\n");
+  const filas = [["id", "numeroA", "numeroB", "vendido", "nombre", "telefono", "fechaPago", "quienRecibio"]];
+  state.boletos.forEach(b => filas.push([
+    b.id,
+    formatearNumero(b.numeroA),
+    formatearNumero(b.numeroB),
+    b.vendido ? "Sí" : "No",
+    b.nombre || "",
+    b.telefono || "",
+    b.fechaPago || "",
+    b.quienRecibio || ""
+  ]));
+  const csv = "\uFEFF" + filas.map(fila => fila.map(valor => `"${String(valor).replaceAll('"', '""')}"`).join(",")).join("\r\n");
   descargarArchivo(csv, "boletos_rifa.csv", "text/csv;charset=utf-8");
 }
 
@@ -529,7 +673,7 @@ function calcularGanadoresAutomatico() {
     let numeroOficialGanador = resultado.oficial;
     let indiceResultadoUsado = i;
     for (const candidato of candidatos) {
-      boleto = vendidos.find(b => !usados.has(b.id) && (b.numeroA === candidato || b.numeroB === candidato));
+      boleto = vendidos.find(b => !usados.has(b.id) && (Number(b.numeroA) === candidato || Number(b.numeroB) === candidato));
       if (boleto) {
         numeroGanador = candidato;
         break;
@@ -543,7 +687,7 @@ function calcularGanadoresAutomatico() {
           ? resultadoSiguiente.candidatos
           : generarCandidatosPorRango(resultadoSiguiente.last4, resultadoSiguiente.last3, state.config);
         for (const candidato of candidatosSiguientes) {
-          boleto = vendidos.find(b => !usados.has(b.id) && (b.numeroA === candidato || b.numeroB === candidato));
+          boleto = vendidos.find(b => !usados.has(b.id) && (Number(b.numeroA) === candidato || Number(b.numeroB) === candidato));
           if (boleto) {
             numeroGanador = candidato;
             numeroOficialGanador = resultadoSiguiente.oficial;
@@ -603,7 +747,7 @@ function calcularGanadoresAutomatico() {
     let boleto = null;
     let numeroGanador = null;
     for (const candidato of candidatos) {
-      boleto = vendidos.find(b => !usados.has(b.id) && (b.numeroA === candidato || b.numeroB === candidato));
+      boleto = vendidos.find(b => !usados.has(b.id) && (Number(b.numeroA) === candidato || Number(b.numeroB) === candidato));
       if (boleto) {
         numeroGanador = candidato;
         break;
@@ -652,7 +796,7 @@ function calcularGanadoresAutomatico() {
       const resultado = state.resultadosLoteria[siguienteResultado];
       usados.add(boleto.id);
       siguienteResultado++;
-      const numeroGanador = [boleto.numeroA, boleto.numeroB]
+      const numeroGanador = [Number(boleto.numeroA), Number(boleto.numeroB)]
         .find(numero => numero >= state.config.min && numero <= state.config.max) ?? boleto.numeroA;
       ajustes.push({
         premioNum: ganadores.length + 1,
@@ -785,8 +929,8 @@ function consultarBoleto() {
   const input = document.getElementById("input-folio");
   const contenedor = document.getElementById("resultado-consulta");
   const valor = input.value.trim();
-  if (!/^\d{4}$/.test(valor)) {
-    contenedor.innerHTML = `<div class="result-card result-card--warning"><div class="result-card__icon">⚠️</div><h2>Escribe las cuatro cifras</h2><p>El número debe contener exactamente cuatro dígitos, por ejemplo: 0280 o 1381.</p></div>`;
+  if (!/^\d{5}$/.test(valor)) {
+    contenedor.innerHTML = `<div class="result-card result-card--warning"><div class="result-card__icon">⚠️</div><h2>Escribe las cinco cifras</h2><p>El número debe contener exactamente cinco dígitos, por ejemplo: 00280 o 01381.</p></div>`;
     input.focus();
     input.select();
     return;
@@ -796,7 +940,7 @@ function consultarBoleto() {
     return;
   }
   const numero = Number(valor);
-  const boleto = state.boletos.find(b => b.numeroA === numero || b.numeroB === numero);
+  const boleto = state.boletos.find(b => Number(b.numeroA) === numero || Number(b.numeroB) === numero);
   if (!boleto) {
     contenedor.innerHTML = `<div class="result-card result-card--neutral"><div class="result-card__icon">🔎</div><h2>Número no encontrado</h2><p>Verifica las cifras impresas en tu boleto físico.</p></div>`;
     return;
@@ -846,7 +990,7 @@ function consultarBoleto() {
   let masCercano = null;
   [boleto.numeroA, boleto.numeroB].forEach(n => {
     state.ganadores.forEach(g => {
-      const actual = Math.abs(n - g.numeroGanador);
+      const actual = Math.abs(Number(n) - Number(g.numeroGanador));
       if (actual < distancia) {
         distancia = actual;
         masCercano = g.numeroGanador;
@@ -862,6 +1006,7 @@ function consultarBoleto() {
 function renderListaGanadores() {
   const contenedor = document.getElementById("lista-ganadores");
   const info = document.getElementById("info-sorteo");
+  if (!contenedor || !info) return;
   if (!state.ganadores.length) {
     contenedor.innerHTML = `<p class="muted" style="text-align:center;padding:40px 0">Los resultados se publicarán después del sorteo oficial.</p>`;
     info.textContent = state.nombreSorteo ? `Sorteo: ${state.nombreSorteo}` : "Aún no se han cargado resultados.";
@@ -882,6 +1027,10 @@ function cargarCamposConfiguracion() {
   document.getElementById("cfg-max").value = state.config.max;
   document.getElementById("cfg-premios").value = state.config.numPremios;
   document.getElementById("cfg-lista-premios").value = state.config.premios.join("\n");
+  document.getElementById("cfg-fecha-entrega").value = state.fechaEntrega;
+  document.getElementById("cfg-requisitos-entrega").value = state.requisitosEntrega;
+  document.getElementById("cfg-avisos").value = state.avisos;
+  document.getElementById("cfg-restricciones").value = state.restricciones;
   document.getElementById("nombre-sorteo").value = state.nombreSorteo;
   document.getElementById("input-resultados").value = state.resultadosLoteria.map(r => r.oficial).join("\n");
   document.getElementById("cfg-password").value = "";
@@ -908,7 +1057,7 @@ function guardarConfiguracion() {
   const min = Number(document.getElementById("cfg-min").value);
   const max = Number(document.getElementById("cfg-max").value);
   const numPremios = Number(document.getElementById("cfg-premios").value);
-  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max > 9999 || min > max) {
+  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max > 99999 || min > max) {
     return mostrarToast("El rango de números no es válido.");
   }
   if (!Number.isInteger(numPremios) || numPremios < 1 || numPremios > 500) {
@@ -917,6 +1066,10 @@ function guardarConfiguracion() {
   const lista = document.getElementById("cfg-lista-premios").value.split("\n").map(v => v.trim()).filter(Boolean);
   state.nombreColegio = document.getElementById("cfg-nombre").value.trim() || "Liceo Carl Ransom Rogers";
   state.config = { min, max, numPremios, premios: lista.length ? lista : Array.from({ length: numPremios }, (_, i) => `Premio ${i + 1}`) };
+  state.fechaEntrega = document.getElementById("cfg-fecha-entrega").value;
+  state.requisitosEntrega = document.getElementById("cfg-requisitos-entrega").value.trim();
+  state.avisos = document.getElementById("cfg-avisos").value.trim();
+  state.restricciones = document.getElementById("cfg-restricciones").value.trim();
   const nuevaPassword = document.getElementById("cfg-password").value.trim();
   if (nuevaPassword) state.password = nuevaPassword;
   recalcularRangoResultados();
@@ -924,6 +1077,7 @@ function guardarConfiguracion() {
   guardarEstado();
   calcularGanadoresAutomatico();
   renderIdentidad();
+  renderInformacionEntrega();
   renderEstadoSorteo();
   mostrarToast("Configuración guardada.");
 }
@@ -944,6 +1098,7 @@ function importarTodo(event) {
       state = normalizarEstado(data);
       guardarEstado();
       renderIdentidad();
+      renderInformacionEntrega();
       renderEstadoSorteo();
       cargarCamposConfiguracion();
       renderTablaBoletos();
@@ -979,6 +1134,109 @@ function descargarArchivo(content, filename, type) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function imprimirExpediente() {
+  if (!state.ganadores.length) {
+    mostrarToast("Calcula los ganadores antes de generar el expediente.");
+    return;
+  }
+  const contenedor = document.getElementById("print-dossier");
+  const fechaEntrega = state.fechaEntrega
+    ? new Date(`${state.fechaEntrega}T12:00:00`).toLocaleDateString("es-MX", {
+        year: "numeric",
+        month: "long",
+        day: "numeric"
+      })
+    : "Por definir";
+  const lista = texto => String(texto || "")
+    .split(/\r?\n/)
+    .map(linea => linea.trim())
+    .filter(Boolean)
+    .map(linea => `<li>${escapeHtml(linea)}</li>`)
+    .join("");
+  const filasGanadores = state.ganadores.map(ganador => {
+    const boleto = state.boletos.find(item => item.id === ganador.boletoId);
+    return `
+      <tr>
+        <td>${escapeHtml(ganador.premioNum)}</td>
+        <td>${escapeHtml(ganador.premioNombre)}</td>
+        <td>${formatearNumero(ganador.numeroGanador)}</td>
+        <td>${boleto ? `${formatearNumero(boleto.numeroA)} / ${formatearNumero(boleto.numeroB)}` : `${formatearNumero(ganador.numeroA)} / ${formatearNumero(ganador.numeroB)}`}</td>
+        <td>#${escapeHtml(ganador.boletoId)}</td>
+        <td>${escapeHtml(boleto?.nombre || ganador.nombre || "Sin nombre")}</td>
+        <td>${escapeHtml(ganador.telefono || boleto?.telefono || "—")}</td>
+        <td>${ganador.numeroOficial ? formatearNumero(ganador.numeroOficial) : "—"}</td>
+      </tr>
+    `;
+  }).join("");
+  const filasParticipantes = state.boletos
+    .filter(boleto => boleto.vendido)
+    .slice()
+    .sort((a, b) => Number(a.id) - Number(b.id))
+    .map(boleto => `
+      <tr>
+        <td>#${escapeHtml(boleto.id)}</td>
+        <td>${formatearNumero(boleto.numeroA)} / ${formatearNumero(boleto.numeroB)}</td>
+        <td>${escapeHtml(boleto.nombre || "Sin nombre")}</td>
+        <td>${escapeHtml(boleto.telefono || "—")}</td>
+        <td>${escapeHtml(boleto.fechaPago || "—")}</td>
+        <td>${escapeHtml(boleto.quienRecibio || "—")}</td>
+      </tr>
+    `).join("");
+  const recibos = state.ganadores.map(ganador => {
+    const boleto = state.boletos.find(item => item.id === ganador.boletoId);
+    return `
+      <section class="receipt-page">
+        <h2>Constancia individual de recepción</h2>
+        <p><strong>${escapeHtml(state.nombreColegio)}</strong> · ${escapeHtml(state.nombreSorteo || "Rifa escolar")}</p>
+        <p>Se hace constar la entrega del premio <strong>${escapeHtml(ganador.premioNombre)}</strong> a:</p>
+        <p class="receipt-name">${escapeHtml(boleto?.nombre || ganador.nombre || "Sin nombre")}</p>
+        <p>Teléfono: ${escapeHtml(ganador.telefono || boleto?.telefono || "—")} · Boleto #${escapeHtml(ganador.boletoId)}</p>
+        <p>Número ganador: <strong>${formatearNumero(ganador.numeroGanador)}</strong></p>
+        <p>Números impresos del boleto: <strong>${boleto ? `${formatearNumero(boleto.numeroA)} y ${formatearNumero(boleto.numeroB)}` : `${formatearNumero(ganador.numeroA)} y ${formatearNumero(ganador.numeroB)}`}</strong></p>
+        <p>Fecha de entrega programada: ${escapeHtml(fechaEntrega)}</p>
+        <p>La persona ganadora declara recibir el premio descrito a su entera satisfacción.</p>
+        <div class="receipt-signatures"><div>Firma de quien recibe</div><div>Nombre y firma de quien entrega</div></div>
+        <p class="receipt-date">Fecha de recepción: __________________________________</p>
+      </section>
+    `;
+  }).join("");
+  contenedor.innerHTML = `
+    <header class="dossier-header">
+      <h1>Expediente de la rifa escolar</h1>
+      <p>${escapeHtml(state.nombreColegio)} · ${escapeHtml(state.nombreSorteo || "Sorteo sin nombre")}</p>
+      <p>Generado: ${escapeHtml(new Date().toLocaleDateString("es-MX"))} · Entrega: ${escapeHtml(fechaEntrega)}</p>
+    </header>
+    <h2>Ganadores y premios</h2>
+    <table class="dossier-table">
+      <thead><tr><th>Premio</th><th>Descripción</th><th>Núm. ganador</th><th>Números del boleto</th><th>Folio</th><th>Participante</th><th>Teléfono</th><th>Núm. oficial</th></tr></thead>
+      <tbody>${filasGanadores}</tbody>
+    </table>
+    <h2>Participantes con boleto vendido</h2>
+    <table class="dossier-table">
+      <thead><tr><th>Folio</th><th>Números</th><th>Participante</th><th>Teléfono</th><th>Fecha de pago</th><th>Quién recibió el pago</th></tr></thead>
+      <tbody>${filasParticipantes || "<tr><td colspan='4'>No hay participantes registrados.</td></tr>"}</tbody>
+    </table>
+    <h2>Avisos y condiciones</h2>
+    <ul>${lista(state.avisos) || "<li>Sin avisos adicionales.</li>"}</ul>
+    <h2>Restricciones</h2>
+    <ul>${lista(state.restricciones) || "<li>Sin restricciones adicionales.</li>"}</ul>
+    <h2>Requisitos para recibir el premio</h2>
+    <p>Fecha de entrega programada: ${escapeHtml(fechaEntrega)}</p>
+    <ul>${lista(state.requisitosEntrega) || "<li>Presentar el boleto ganador e identificación oficial.</li>"}</ul>
+    <h2>Reglas de asignación</h2>
+    <ul>
+      <li>Solo participan boletos vendidos y pagados.</li>
+      <li>Se utilizan las últimas cuatro cifras de los resultados oficiales y, cuando aplica, las últimas tres cifras en bloques de mil.</li>
+      <li>Cada boleto puede recibir un solo premio; los números de boleto se manejan como cadenas de cinco dígitos, incluidos ceros iniciales.</li>
+      <li>${state.ajustesAsignacion.some(ajuste => ajuste.tipo === "Siguiente boleto vendido disponible") ? "Los lugares restantes se asignaron al siguiente boleto vendido disponible, en orden y sin repetir boletos." : "No se aplicó asignación por siguiente boleto vendido disponible."}</li>
+    </ul>
+    ${recibos}
+  `;
+  document.body.classList.add("imprimiendo-expediente");
+  window.addEventListener("afterprint", () => document.body.classList.remove("imprimiendo-expediente"), { once: true });
+  window.print();
+}
+
 async function init() {
   cargarEstado();
   const tieneEstadoRemoto = await cargarEstadoRemoto();
@@ -993,6 +1251,7 @@ async function init() {
     // La lista se recalcula únicamente desde Administración.
   }
   renderIdentidad();
+  renderInformacionEntrega();
   renderEstadoSorteo();
   renderTablaBoletos();
   renderListaGanadores();
@@ -1001,7 +1260,7 @@ async function init() {
 
   const inputFolio = document.getElementById("input-folio");
   inputFolio.addEventListener("input", () => {
-    inputFolio.value = inputFolio.value.replace(/\D/g, "").slice(0, 4);
+    inputFolio.value = inputFolio.value.replace(/\D/g, "").slice(0, 5);
   });
 
   setInterval(async () => {
@@ -1010,6 +1269,7 @@ async function init() {
     const cargado = await cargarEstadoRemoto();
     if (cargado) {
       renderIdentidad();
+      renderInformacionEntrega();
       renderEstadoSorteo();
       renderTablaBoletos();
       renderListaGanadores();
