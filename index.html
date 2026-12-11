@@ -12,7 +12,7 @@
   <meta property="og:description" content="Consulta los resultados oficiales de la rifa del Liceo Carl Ransom Rogers.">
   <meta property="og:image" content="assets/escudo-liceo.png">
   <title>Rifa escolar | Consulta de resultados</title>
-  <link rel="stylesheet" href="styles.css?v=33-consulta-4-digitos">
+  <link rel="stylesheet" href="styles.css?v=34-sync-status">
 </head>
 <body>
   <header class="topbar">
@@ -74,6 +74,7 @@
       </div>
       <div id="admin-panel" class="hidden">
         <div class="admin-heading"><div><p class="eyebrow">Panel de administración</p><h1>Gestión de la rifa</h1></div><button class="button button--ghost" type="button" onclick="cerrarSesionAdmin()">Cerrar sesión</button></div>
+        <div id="aviso-sincronizacion" class="notice sync-notice" role="status" aria-live="polite">Comprobando la conexión con la base compartida…</div>
         <div class="admin-document-action"><button class="button button--secondary" type="button" onclick="imprimirExpediente()">Imprimir expediente / Guardar como PDF</button></div>
         <div class="tabs card" role="tablist">
           <button class="tab active" id="tab-boletos" type="button" role="tab" onclick="mostrarTabAdmin('boletos')">Boletos vendidos</button>
@@ -160,6 +161,6 @@
   </dialog>
   <section id="print-dossier" class="print-dossier" aria-hidden="true"></section>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=33-consulta-4-digitos"></script>
+  <script src="app.js?v=34-sync-status"></script>
 </body>
 </html>
