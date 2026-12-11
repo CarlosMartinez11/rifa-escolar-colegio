@@ -16,7 +16,7 @@ Esta protección evita cambios accidentales, pero no constituye seguridad cripto
 
 ## Datos
 
-Los datos se guardan en `localStorage` del navegador. Exporta un respaldo JSON desde la administración antes de cambiar de equipo o limpiar datos del navegador.
+Los datos se guardan en `localStorage` del navegador y los boletos/resultados se sincronizan con la base compartida. Por privacidad, nombres, teléfonos, fechas de pago y quién recibió el pago no se sincronizan y permanecen únicamente en el dispositivo donde se capturaron. Exporta un respaldo CSV/JSON antes de cambiar de equipo o limpiar los datos del navegador; revisa el aviso de sincronización del panel de administración para confirmar que la base compartida respondió.
 
 ## Administración de la rifa
 

@@ -25,6 +25,7 @@ const estadoInicial = {
 };
 
 let state = structuredClone(estadoInicial);
+let estadoRemotoVerificado = false;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -140,10 +141,47 @@ function guardarEstado() {
   } catch (error) {
     mostrarToast("No fue posible guardar los datos en este navegador.");
   }
-  publicarEstadoRemoto();
+  return publicarEstadoRemoto();
+}
+
+function actualizarAvisoSincronizacion(mensaje, tipo = "warning") {
+  const aviso = document.getElementById("aviso-sincronizacion");
+  if (!aviso) return;
+  aviso.textContent = mensaje;
+  aviso.className = `notice sync-notice sync-notice--${tipo}`;
+}
+
+function conservarDatosPrivadosLocales(estadoRemoto, estadoLocal) {
+  const boletosLocales = new Map(
+    estadoLocal.boletos.map(boleto => [`${boleto.id}|${boleto.numeroA}|${boleto.numeroB}`, boleto])
+  );
+  const datosPrivados = ["nombre", "telefono", "fechaPago", "quienRecibio"];
+  estadoRemoto.boletos = estadoRemoto.boletos.map(boleto => {
+    const local = boletosLocales.get(`${boleto.id}|${boleto.numeroA}|${boleto.numeroB}`);
+    if (!local) return boleto;
+    return datosPrivados.reduce((resultado, campo) => {
+      resultado[campo] = local[campo] || resultado[campo] || "";
+      return resultado;
+    }, { ...boleto });
+  });
+  const ganadoresLocales = new Map(estadoLocal.ganadores.map(ganador => [ganador.boletoId, ganador]));
+  estadoRemoto.ganadores = estadoRemoto.ganadores.map(ganador => {
+    const local = ganadoresLocales.get(ganador.boletoId);
+    return local
+      ? { ...ganador, nombre: local.nombre || ganador.nombre || "", telefono: local.telefono || ganador.telefono || "" }
+      : ganador;
+  });
+  return estadoRemoto;
 }
 
 async function publicarEstadoRemoto() {
+  if (!estadoRemotoVerificado) {
+    actualizarAvisoSincronizacion(
+      "No se publicarán cambios porque no se pudo verificar primero la base compartida. Conserva los datos de este dispositivo y exporta un respaldo.",
+      "error"
+    );
+    return false;
+  }
   if (
     state.config &&
     state.config.numPremios === 30 &&
@@ -152,7 +190,8 @@ async function publicarEstadoRemoto() {
     state.ganadores.length < 30
   ) {
     console.warn("Se bloqueó una publicación incompleta: se requieren 30 premios.");
-    return;
+    actualizarAvisoSincronizacion("No se sincronizaron los cambios porque la asignación de premios está incompleta.", "warning");
+    return false;
   }
   const estadoPublico = structuredClone(state);
   estadoPublico.password = undefined;
@@ -190,8 +229,18 @@ async function publicarEstadoRemoto() {
     if (!respuesta.ok) {
       throw new Error(`Supabase respondió ${respuesta.status}`);
     }
+    actualizarAvisoSincronizacion(
+      "Base compartida actualizada. Por privacidad, nombres, teléfonos y datos de pago solo se conservan en este dispositivo.",
+      "success"
+    );
+    return true;
   } catch (error) {
     console.warn("No se pudo publicar el estado compartido.", error);
+    actualizarAvisoSincronizacion(
+      "No se pudo conectar con la base compartida. Los cambios están solo en este dispositivo; no recargues ni cierres antes de exportar un respaldo.",
+      "error"
+    );
+    return false;
   }
 }
 
@@ -210,21 +259,45 @@ async function cargarEstadoRemoto() {
       throw new Error(`Supabase respondió ${respuesta.status}`);
     }
     const filas = await respuesta.json();
-    if (
-      Array.isArray(filas) &&
-      filas.length &&
-      filas[0].state &&
-      typeof filas[0].state === "object" &&
-      Object.keys(filas[0].state).length > 0
-    ) {
-      state = normalizarEstado(filas[0].state);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      return true;
+    if (!Array.isArray(filas)) {
+      throw new Error("Supabase devolvió un formato de respuesta inesperado.");
     }
+    if (filas.length === 0) {
+      estadoRemotoVerificado = true;
+      return "empty";
+    }
+    if (
+      filas.length !== 1 ||
+      !filas[0].state ||
+      typeof filas[0].state !== "object" ||
+      Object.keys(filas[0].state).length === 0
+    ) {
+      throw new Error("El registro compartido existe, pero sus datos no tienen un formato válido.");
+    }
+    const estadoLocal = state;
+    estadoRemotoVerificado = true;
+    state = conservarDatosPrivadosLocales(normalizarEstado(filas[0].state), estadoLocal);
+    let respaldoLocalGuardado = true;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (error) {
+      respaldoLocalGuardado = false;
+      console.warn("No se pudo guardar el respaldo local después de cargar la base compartida.", error);
+    }
+    actualizarAvisoSincronizacion(respaldoLocalGuardado
+      ? "Base compartida cargada. Nombres, teléfonos y datos de pago guardados en este dispositivo no se comparten con otros equipos."
+      : "Base compartida cargada, pero no se pudo guardar un respaldo local. Exporta una copia desde Administración.",
+    respaldoLocalGuardado ? "success" : "warning");
+    return "loaded";
   } catch (error) {
+    estadoRemotoVerificado = false;
     console.warn("No se pudo cargar el estado compartido.", error);
+    actualizarAvisoSincronizacion(
+      "No se pudo verificar la base compartida. Se conservó la información de este dispositivo y no se publicará sobre la base remota.",
+      "error"
+    );
+    return "error";
   }
-  return false;
 }
 
 function mostrarSeccion(name) {
@@ -1261,9 +1334,16 @@ function imprimirExpediente() {
 
 async function init() {
   cargarEstado();
-  const tieneEstadoRemoto = await cargarEstadoRemoto();
-  if (!tieneEstadoRemoto) {
-    publicarEstadoRemoto();
+  const estadoRemoto = await cargarEstadoRemoto();
+  if (estadoRemoto === "empty") {
+    const tieneDatosLocales = state.boletos.length > 0 ||
+      state.resultadosLoteria.length > 0 ||
+      Boolean(state.nombreSorteo || state.fechaEntrega || state.requisitosEntrega || state.avisos || state.restricciones);
+    if (tieneDatosLocales) {
+      await publicarEstadoRemoto();
+    } else {
+      actualizarAvisoSincronizacion("La base compartida está vacía. Los datos se sincronizarán cuando se agregue información.", "warning");
+    }
   }
   if (
     state.resultadosLoteria.length &&
@@ -1289,7 +1369,7 @@ async function init() {
     const autenticado = sessionStorage.getItem("rifa_admin_ok") === "1";
     if (autenticado) return;
     const cargado = await cargarEstadoRemoto();
-    if (cargado) {
+    if (cargado === "loaded") {
       renderIdentidad();
       renderInformacionEntrega();
       renderEstadoSorteo();
