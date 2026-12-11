@@ -12,7 +12,7 @@
   <meta property="og:description" content="Consulta los resultados oficiales de la rifa del Liceo Carl Ransom Rogers.">
   <meta property="og:image" content="assets/escudo-liceo.png">
   <title>Rifa escolar | Consulta de resultados</title>
-  <link rel="stylesheet" href="styles.css?v=34-sync-status">
+  <link rel="stylesheet" href="styles.css?v=35-shared-admin">
 </head>
 <body>
   <header class="topbar">
@@ -69,12 +69,16 @@
     <section id="section-admin" class="section hidden">
       <div id="admin-login" class="login-card card">
         <p class="eyebrow">Acceso restringido</p><h1>Administración</h1>
-        <form id="form-login"><label for="admin-password">Contraseña</label><input id="admin-password" type="password" autocomplete="current-password"><button class="button button--primary" type="submit">Entrar</button></form>
-        <button class="button button--ghost reset-password-button" type="button" onclick="restablecerPassword()">Restablecer contraseña</button>
+        <p>Usa la contraseña de administrador compartida con el equipo autorizado.</p>
+        <form id="form-login"><label for="admin-password">Contraseña de administrador</label><input id="admin-password" type="password" autocomplete="current-password" required><button class="button button--primary" type="submit">Entrar</button></form>
       </div>
       <div id="admin-panel" class="hidden">
         <div class="admin-heading"><div><p class="eyebrow">Panel de administración</p><h1>Gestión de la rifa</h1></div><button class="button button--ghost" type="button" onclick="cerrarSesionAdmin()">Cerrar sesión</button></div>
         <div id="aviso-sincronizacion" class="notice sync-notice" role="status" aria-live="polite">Comprobando la conexión con la base compartida…</div>
+        <div class="toolbar__actions sync-actions">
+          <button id="cargar-cambios-compartidos" class="button button--secondary hidden" type="button" onclick="cargarCambiosCompartidos()">Cargar cambios de otro administrador</button>
+          <button id="publicar-respaldo-local" class="button button--primary hidden" type="button" onclick="publicarRespaldoLocal()">Iniciar base compartida con este dispositivo</button>
+        </div>
         <div class="admin-document-action"><button class="button button--secondary" type="button" onclick="imprimirExpediente()">Imprimir expediente / Guardar como PDF</button></div>
         <div class="tabs card" role="tablist">
           <button class="tab active" id="tab-boletos" type="button" role="tab" onclick="mostrarTabAdmin('boletos')">Boletos vendidos</button>
@@ -123,7 +127,6 @@
             <div><label for="cfg-max">Número máximo</label><input id="cfg-max" type="number" min="0" max="99999"></div>
             <div><label for="cfg-premios">Cantidad de premios</label><input id="cfg-premios" type="number" min="1" max="500"></div>
             <div><label for="cfg-fecha-entrega">Fecha de entrega de premios</label><input id="cfg-fecha-entrega" type="date"></div>
-            <div><label for="cfg-password">Nueva contraseña</label><input id="cfg-password" type="password" placeholder="Vacía para no cambiar"></div>
             <div><label for="file-logo">Logo del colegio</label><input id="file-logo" type="file" accept="image/png,image/jpeg,image/webp"></div>
           </div>
           <label for="cfg-lista-premios">Lista de premios, uno por línea</label><textarea id="cfg-lista-premios" rows="8"></textarea>
@@ -161,6 +164,6 @@
   </dialog>
   <section id="print-dossier" class="print-dossier" aria-hidden="true"></section>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=34-sync-status"></script>
+  <script src="app.js?v=35-shared-admin"></script>
 </body>
 </html>

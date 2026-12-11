@@ -1,14 +1,10 @@
 "use strict";
 
 const STORAGE_KEY = "rifa_escolar_v2";
-const DEFAULT_PASSWORD = "RifaLCRR1972";
-const SUPABASE_URL = "https://nqsaxfqwuiqvcomiltjq.supabase.co";
-const SUPABASE_KEY = "sb_publishable_BtXcvyOe2Q2e96MAhCaK8A_OmJxPvKi";
-const SUPABASE_TABLE = "rifa_estado";
-const SUPABASE_ROW_ID = "rifa-principal";
+const STATE_API = "/api/raffle-state";
+const ADMIN_AUTH_API = "/api/admin-auth";
 
 const estadoInicial = {
-  password: DEFAULT_PASSWORD,
   nombreColegio: "Liceo Carl Ransom Rogers",
   logo: "",
   config: { min: 1, max: 2840, numPremios: 30, premios: [] },
@@ -25,7 +21,12 @@ const estadoInicial = {
 };
 
 let state = structuredClone(estadoInicial);
-let estadoRemotoVerificado = false;
+let datosLocalesPendientes = null;
+let estadoRemotoETag = null;
+let estadoRemotoDisponible = false;
+let estadoRemotoVacio = false;
+let estadoEnConflicto = false;
+let actualizacionAdminPendiente = false;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -55,12 +56,7 @@ function mostrarToast(mensaje) {
 
 function normalizarEstado(data) {
   const merge = { ...structuredClone(estadoInicial), ...(data || {}) };
-  if (typeof merge.password !== "string" || !merge.password.trim()) {
-    merge.password = DEFAULT_PASSWORD;
-  }
-  if (merge.password === "rifa2026") {
-    merge.password = DEFAULT_PASSWORD;
-  }
+  delete merge.password;
   merge.config = { ...estadoInicial.config, ...(merge.config || {}) };
   merge.config.min = Number.isInteger(Number(merge.config.min)) ? Number(merge.config.min) : 1;
   merge.config.max = Number.isInteger(Number(merge.config.max)) ? Number(merge.config.max) : 2840;
@@ -135,13 +131,29 @@ function cargarEstado() {
   }
 }
 
-function guardarEstado() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch (error) {
-    mostrarToast("No fue posible guardar los datos en este navegador.");
-  }
-  return publicarEstadoRemoto();
+function estadoPublicoLocal(estado) {
+  return {
+    nombreColegio: estado.nombreColegio,
+    logo: estado.logo,
+    config: {
+      min: estado.config.min,
+      max: estado.config.max,
+      numPremios: estado.config.numPremios,
+      premios: estado.config.premios
+    },
+    fechaEntrega: estado.fechaEntrega,
+    requisitosEntrega: estado.requisitosEntrega,
+    avisos: estado.avisos,
+    restricciones: estado.restricciones,
+    boletos: estado.boletos.map(({ id, numeroA, numeroB, vendido }) => ({ id, numeroA, numeroB, vendido })),
+    resultadosLoteria: estado.resultadosLoteria.map(({
+      orden, oficial, last4, last3, candidatos, enRango
+    }) => ({ orden, oficial, last4, last3, candidatos, enRango })),
+    nombreSorteo: estado.nombreSorteo,
+    ganadores: estado.ganadores.map(({
+      premioNum, premioNombre, numeroGanador, numeroOficial, boletoId, numeroA, numeroB
+    }) => ({ premioNum, premioNombre, numeroGanador, numeroOficial, boletoId, numeroA, numeroB }))
+  };
 }
 
 function actualizarAvisoSincronizacion(mensaje, tipo = "warning") {
@@ -151,152 +163,173 @@ function actualizarAvisoSincronizacion(mensaje, tipo = "warning") {
   aviso.className = `notice sync-notice sync-notice--${tipo}`;
 }
 
-function conservarDatosPrivadosLocales(estadoRemoto, estadoLocal) {
-  const boletosLocales = new Map(
-    estadoLocal.boletos.map(boleto => [`${boleto.id}|${boleto.numeroA}|${boleto.numeroB}`, boleto])
-  );
-  const datosPrivados = ["nombre", "telefono", "fechaPago", "quienRecibio"];
-  estadoRemoto.boletos = estadoRemoto.boletos.map(boleto => {
-    const local = boletosLocales.get(`${boleto.id}|${boleto.numeroA}|${boleto.numeroB}`);
-    if (!local) return boleto;
-    return datosPrivados.reduce((resultado, campo) => {
-      resultado[campo] = local[campo] || resultado[campo] || "";
-      return resultado;
-    }, { ...boleto });
-  });
-  const ganadoresLocales = new Map(estadoLocal.ganadores.map(ganador => [ganador.boletoId, ganador]));
-  estadoRemoto.ganadores = estadoRemoto.ganadores.map(ganador => {
-    const local = ganadoresLocales.get(ganador.boletoId);
-    return local
-      ? { ...ganador, nombre: local.nombre || ganador.nombre || "", telefono: local.telefono || ganador.telefono || "" }
-      : ganador;
-  });
-  return estadoRemoto;
+function renderEstadoSincronizacionPublica() {
+  renderIdentidad();
+  renderInformacionEntrega();
+  renderEstadoSorteo();
+  renderTablaBoletos();
+  renderListaGanadores();
+  renderResultadoCalculo();
 }
 
-async function publicarEstadoRemoto() {
-  if (!estadoRemotoVerificado) {
+async function cargarEstadoRemoto(admin = false) {
+  try {
+    const respuesta = await fetch(`${STATE_API}${admin ? "?admin=1" : ""}`, {
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+    if (respuesta.status === 401 && admin) {
+      throw new Error("La sesión de administrador expiró. Inicia sesión de nuevo.");
+    }
+    if (!respuesta.ok) {
+      throw new Error(`El servidor respondió ${respuesta.status}.`);
+    }
+    const respuestaEstado = await respuesta.json();
+    estadoRemotoDisponible = true;
+    estadoRemotoETag = respuesta.headers.get("etag");
+    estadoRemotoVacio = Boolean(respuestaEstado.empty);
+    estadoEnConflicto = false;
+    if (respuestaEstado.empty) {
+      if (!admin) state = estadoPublicoLocal(datosLocalesPendientes || state);
+      if (admin) {
+        state = normalizarEstado(datosLocalesPendientes || estadoInicial);
+        document.getElementById("cargar-cambios-compartidos").classList.add("hidden");
+        actualizarAvisoSincronizacion(
+          "La base compartida está vacía. Revisa este respaldo local y publícalo una sola vez para iniciar la red de administradores.",
+          "warning"
+        );
+        document.getElementById("publicar-respaldo-local").classList.remove("hidden");
+      }
+      return "empty";
+    }
+    if (!respuestaEstado.state || typeof respuestaEstado.state !== "object") {
+      throw new Error("El servidor devolvió datos compartidos con formato inválido.");
+    }
+    state = normalizarEstado(respuestaEstado.state);
+    if (admin) {
+      actualizacionAdminPendiente = false;
+      document.getElementById("publicar-respaldo-local").classList.add("hidden");
+      actualizarAvisoSincronizacion(
+        "Base compartida cargada. Los cambios guardados aquí estarán disponibles para los demás administradores.",
+        "success"
+      );
+    }
+    return "loaded";
+  } catch (error) {
+    if (admin && /sesión de administrador expiró/i.test(error.message)) {
+      sessionStorage.removeItem("rifa_admin_ok");
+    } else if (!admin) {
+      state = estadoPublicoLocal(datosLocalesPendientes || state);
+    }
+    estadoRemotoDisponible = false;
+    console.warn("No se pudo cargar la base compartida.", error);
+    actualizarAvisoSincronizacion(error.message, "error");
+    return "error";
+  }
+}
+
+async function guardarEstado(permitirInicializacion = false) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    mostrarToast("No fue posible guardar un respaldo en este dispositivo.");
+  }
+  if (sessionStorage.getItem("rifa_admin_ok") !== "1" || !estadoRemotoDisponible || estadoEnConflicto ||
+      (estadoRemotoVacio && !permitirInicializacion)) {
     actualizarAvisoSincronizacion(
-      "No se publicarán cambios porque no se pudo verificar primero la base compartida. Conserva los datos de este dispositivo y exporta un respaldo.",
+      estadoEnConflicto
+        ? "Hay cambios de otro administrador. Carga la versión compartida antes de seguir editando."
+        : estadoRemotoVacio
+          ? "La base compartida sigue vacía. Iníciala con el botón correspondiente antes de guardar más cambios."
+        : "No se guardaron los cambios en la base compartida. Verifica tu conexión y vuelve a iniciar sesión.",
       "error"
     );
-    return false;
-  }
-  if (
-    state.config &&
-    state.config.numPremios === 30 &&
-    Array.isArray(state.ganadores) &&
-    state.ganadores.length > 0 &&
-    state.ganadores.length < 30
-  ) {
-    console.warn("Se bloqueó una publicación incompleta: se requieren 30 premios.");
-    actualizarAvisoSincronizacion("No se sincronizaron los cambios porque la asignación de premios está incompleta.", "warning");
-    return false;
-  }
-  const estadoPublico = structuredClone(state);
-  estadoPublico.password = undefined;
-  estadoPublico.boletos = Array.isArray(estadoPublico.boletos)
-    ? estadoPublico.boletos.map(boleto => ({
-        ...boleto,
-        nombre: "",
-      telefono: "",
-      fechaPago: "",
-      quienRecibio: ""
-      }))
-    : [];
-  estadoPublico.ganadores = Array.isArray(estadoPublico.ganadores)
-    ? estadoPublico.ganadores.map(ganador => ({
-        ...ganador,
-        nombre: "",
-        telefono: ""
-      }))
-    : [];
-  try {
-    const respuesta = await fetch(`${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?on_conflict=id`, {
-      method: "POST",
-      headers: {
-        apikey: SUPABASE_KEY,
-        Authorization: `Bearer ${SUPABASE_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: "resolution=merge-duplicates"
-      },
-      body: JSON.stringify({
-        id: SUPABASE_ROW_ID,
-        state: estadoPublico,
-        updated_at: new Date().toISOString()
-      })
-    });
-    if (!respuesta.ok) {
-      throw new Error(`Supabase respondió ${respuesta.status}`);
+    if (estadoEnConflicto || !estadoRemotoDisponible) {
+      document.getElementById("cargar-cambios-compartidos").classList.remove("hidden");
     }
+    return false;
+  }
+
+  const headers = { "Content-Type": "application/json" };
+  if (estadoRemotoETag) headers["If-Match"] = estadoRemotoETag;
+  else headers["If-None-Match"] = "*";
+  try {
+    const respuesta = await fetch(STATE_API, {
+      method: "POST",
+      credentials: "same-origin",
+      headers,
+      body: JSON.stringify({ state })
+    });
+    if (respuesta.status === 409) {
+      estadoEnConflicto = true;
+      actualizarAvisoSincronizacion(
+        "Otro administrador guardó cambios primero. Tu respaldo sigue en este dispositivo; carga la versión compartida antes de volver a editar.",
+        "error"
+      );
+      document.getElementById("cargar-cambios-compartidos").classList.remove("hidden");
+      return false;
+    }
+    if (respuesta.status === 401) {
+      sessionStorage.removeItem("rifa_admin_ok");
+      actualizarVistaAdmin();
+      actualizarAvisoSincronizacion("La sesión expiró. Inicia sesión de nuevo; tu respaldo local se conservó.", "error");
+      return false;
+    }
+    if (!respuesta.ok) {
+      const error = await respuesta.json().catch(() => ({}));
+      throw new Error(error.error || `El servidor respondió ${respuesta.status}.`);
+    }
+    estadoRemotoETag = respuesta.headers.get("etag");
+    estadoRemotoVacio = false;
+    estadoEnConflicto = false;
+    document.getElementById("cargar-cambios-compartidos").classList.add("hidden");
     actualizarAvisoSincronizacion(
-      "Base compartida actualizada. Por privacidad, nombres, teléfonos y datos de pago solo se conservan en este dispositivo.",
+      "Guardado en la base compartida; los demás administradores ya pueden cargar estos cambios.",
       "success"
     );
     return true;
   } catch (error) {
-    console.warn("No se pudo publicar el estado compartido.", error);
+    estadoRemotoDisponible = false;
+    console.warn("No se pudo guardar la base compartida.", error);
     actualizarAvisoSincronizacion(
-      "No se pudo conectar con la base compartida. Los cambios están solo en este dispositivo; no recargues ni cierres antes de exportar un respaldo.",
+      `No se guardó en la base compartida: ${error.message} Tu respaldo local se conservó.`,
       "error"
     );
+    document.getElementById("cargar-cambios-compartidos").classList.remove("hidden");
     return false;
   }
 }
 
-async function cargarEstadoRemoto() {
-  try {
-    const respuesta = await fetch(
-      `${SUPABASE_URL}/rest/v1/${SUPABASE_TABLE}?id=eq.${encodeURIComponent(SUPABASE_ROW_ID)}&select=state`,
-      {
-        headers: {
-          apikey: SUPABASE_KEY,
-          Authorization: `Bearer ${SUPABASE_KEY}`
-        }
-      }
-    );
-    if (!respuesta.ok) {
-      throw new Error(`Supabase respondió ${respuesta.status}`);
-    }
-    const filas = await respuesta.json();
-    if (!Array.isArray(filas)) {
-      throw new Error("Supabase devolvió un formato de respuesta inesperado.");
-    }
-    if (filas.length === 0) {
-      estadoRemotoVerificado = true;
-      return "empty";
-    }
-    if (
-      filas.length !== 1 ||
-      !filas[0].state ||
-      typeof filas[0].state !== "object" ||
-      Object.keys(filas[0].state).length === 0
-    ) {
-      throw new Error("El registro compartido existe, pero sus datos no tienen un formato válido.");
-    }
-    const estadoLocal = state;
-    estadoRemotoVerificado = true;
-    state = conservarDatosPrivadosLocales(normalizarEstado(filas[0].state), estadoLocal);
-    let respaldoLocalGuardado = true;
+async function publicarRespaldoLocal() {
+  if (!confirm("¿Publicar los datos de este dispositivo como base compartida para todos los administradores? Esta acción incluye nombres, teléfonos y datos de pago.")) return;
+  if (await guardarEstado(true)) {
+    document.getElementById("publicar-respaldo-local").classList.add("hidden");
+    mostrarToast("La base compartida se inició correctamente.");
+  }
+}
+
+async function cargarCambiosCompartidos(confirmar = true) {
+  if (confirmar && !confirm("Se reemplazarán los datos de este dispositivo con la versión compartida. Los cambios locales no guardados podrían perderse. ¿Continuar?")) return;
+  const cargado = await cargarEstadoRemoto(true);
+  if (cargado === "loaded" || cargado === "empty") {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (error) {
-      respaldoLocalGuardado = false;
-      console.warn("No se pudo guardar el respaldo local después de cargar la base compartida.", error);
+      console.warn("No se pudo actualizar el respaldo local.", error);
     }
-    actualizarAvisoSincronizacion(respaldoLocalGuardado
-      ? "Base compartida cargada. Nombres, teléfonos y datos de pago guardados en este dispositivo no se comparten con otros equipos."
-      : "Base compartida cargada, pero no se pudo guardar un respaldo local. Exporta una copia desde Administración.",
-    respaldoLocalGuardado ? "success" : "warning");
-    return "loaded";
-  } catch (error) {
-    estadoRemotoVerificado = false;
-    console.warn("No se pudo cargar el estado compartido.", error);
-    actualizarAvisoSincronizacion(
-      "No se pudo verificar la base compartida. Se conservó la información de este dispositivo y no se publicará sobre la base remota.",
-      "error"
-    );
-    return "error";
+    document.getElementById("cargar-cambios-compartidos").classList.add("hidden");
+    if (cargado === "loaded") {
+      document.getElementById("publicar-respaldo-local").classList.add("hidden");
+    }
+    estadoEnConflicto = false;
+    actualizacionAdminPendiente = false;
+    actualizarVistaAdmin();
+    renderIdentidad();
+    renderInformacionEntrega();
+    renderEstadoSorteo();
+    renderTablaBoletos();
+    renderListaGanadores();
+    renderResultadoCalculo();
   }
 }
 
@@ -377,33 +410,50 @@ function renderEstadoSorteo() {
   estado.classList.add("hidden");
 }
 
-document.getElementById("form-login").addEventListener("submit", event => {
+document.getElementById("form-login").addEventListener("submit", async event => {
   event.preventDefault();
-  const password = document.getElementById("admin-password").value;
-  if (password === state.password || password === DEFAULT_PASSWORD) {
-    if (password === DEFAULT_PASSWORD) {
-      state.password = DEFAULT_PASSWORD;
-      guardarEstado();
+  const input = document.getElementById("admin-password");
+  try {
+    const respuesta = await fetch(ADMIN_AUTH_API, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: input.value })
+    });
+    const datos = await respuesta.json().catch(() => ({}));
+    if (!respuesta.ok) {
+      mostrarToast(datos.error || "No se pudo iniciar sesión.");
+      return;
     }
     sessionStorage.setItem("rifa_admin_ok", "1");
-    document.getElementById("admin-password").value = "";
+    input.value = "";
+    const resultado = await cargarEstadoRemoto(true);
+    if (resultado === "error") {
+      await fetch(ADMIN_AUTH_API, { method: "DELETE", credentials: "same-origin" });
+      sessionStorage.removeItem("rifa_admin_ok");
+      return;
+    }
     actualizarVistaAdmin();
-  } else {
-    mostrarToast("Contraseña incorrecta.");
+    renderIdentidad();
+    renderInformacionEntrega();
+    renderEstadoSorteo();
+    renderTablaBoletos();
+    renderListaGanadores();
+    renderResultadoCalculo();
+  } catch (error) {
+    console.warn("No se pudo iniciar sesión con el servidor.", error);
+    mostrarToast("No se pudo conectar con el acceso de administración.");
   }
 });
 
-function cerrarSesionAdmin() {
+async function cerrarSesionAdmin() {
+  try {
+    await fetch(ADMIN_AUTH_API, { method: "DELETE", credentials: "same-origin" });
+  } catch (error) {
+    console.warn("No se pudo cerrar la sesión remota.", error);
+  }
   sessionStorage.removeItem("rifa_admin_ok");
   mostrarSeccion("consulta");
-}
-
-function restablecerPassword() {
-  if (!confirm("¿Restablecer la contraseña de administración a RifaLCRR1972?")) return;
-  state.password = DEFAULT_PASSWORD;
-  guardarEstado();
-  document.getElementById("admin-password").value = "";
-  mostrarToast("Contraseña restablecida a RifaLCRR1972.");
 }
 
 function renderTablaBoletos() {
@@ -479,17 +529,17 @@ function editarBoleto(index) {
   document.getElementById("dialog-boleto").showModal();
 }
 
-function eliminarBoleto(index) {
+async function eliminarBoleto(index) {
   if (!confirm("¿Eliminar este boleto?")) return;
   state.boletos.splice(index, 1);
   state.ganadores = [];
-  guardarEstado();
+  if (!await guardarEstado()) return;
   renderTablaBoletos();
   renderListaGanadores();
   mostrarToast("Boleto eliminado.");
 }
 
-document.getElementById("form-boleto").addEventListener("submit", event => {
+document.getElementById("form-boleto").addEventListener("submit", async event => {
   event.preventDefault();
   const indexText = document.getElementById("boleto-index").value;
   const numeroA = document.getElementById("boleto-a").value.trim();
@@ -516,7 +566,7 @@ document.getElementById("form-boleto").addEventListener("submit", event => {
   if (indexText === "") state.boletos.push(boleto);
   else state.boletos[Number(indexText)] = boleto;
   state.ganadores = [];
-  guardarEstado();
+  if (!await guardarEstado()) return;
   renderTablaBoletos();
   cerrarDialogoBoleto();
   mostrarToast("Boleto guardado.");
@@ -603,7 +653,7 @@ function cargarCSVBoletos(event) {
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     let nuevos = [];
     let errores = 0;
     try {
@@ -674,7 +724,7 @@ function cargarCSVBoletos(event) {
     if (!confirm(`Se cargarán ${nuevos.length} boletos válidos${errores ? ` y se omitirán ${errores} filas inválidas` : ""}. ¿Continuar?`)) return;
     state.boletos = nuevos;
     state.ganadores = [];
-    guardarEstado();
+    if (!await guardarEstado()) return;
     renderTablaBoletos();
     mostrarToast(`${nuevos.length} boletos cargados.`);
     event.target.value = "";
@@ -698,7 +748,7 @@ function exportarBoletos() {
   descargarArchivo(csv, "boletos_rifa.csv", "text/csv;charset=utf-8");
 }
 
-function guardarResultados() {
+async function guardarResultados() {
   const texto = document.getElementById("input-resultados").value;
   const nombre = document.getElementById("nombre-sorteo").value.trim();
   const numeros = texto.split(/[\n,;\s]+/).map(valor => valor.trim()).filter(valor => /^\d+$/.test(valor));
@@ -719,8 +769,8 @@ function guardarResultados() {
   state.nombreSorteo = nombre || `Sorteo ${new Date().toLocaleDateString("es-MX")}`;
   state.ganadores = [];
   recalcularRangoResultados();
-  guardarEstado();
-  calcularGanadoresAutomatico();
+  if (!await guardarEstado()) return;
+  if (await calcularGanadoresAutomatico() === false) return;
   renderInformacionEntrega();
   const enRango = state.resultadosLoteria.filter(r => r.enRango).length;
   const preview = document.getElementById("preview-resultados");
@@ -730,7 +780,7 @@ function guardarResultados() {
   mostrarToast("Resultados guardados.");
 }
 
-function calcularGanadores() {
+async function calcularGanadores() {
   if (!state.resultadosLoteria.length) return mostrarToast("Primero carga los resultados oficiales.");
   const vendidos = state.boletos.filter(b => b.vendido);
   if (!vendidos.length) return mostrarToast("No hay boletos vendidos.");
@@ -739,11 +789,10 @@ function calcularGanadores() {
     return mostrarToast("Hay folios vendidos duplicados. Corrige los IDs antes de calcular.");
   }
   if (!confirm("¿Calcular y reemplazar la lista actual de ganadores?")) return;
-  calcularGanadoresAutomatico();
-  mostrarToast(`Se asignaron ${state.ganadores.length} premios.`);
+  if (await calcularGanadoresAutomatico() === false) return;
 }
 
-function calcularGanadoresAutomatico() {
+async function calcularGanadoresAutomatico() {
   if (!state.resultadosLoteria.length) return;
   const vendidos = state.boletos.filter(b => b.vendido);
   if (!vendidos.length) {
@@ -918,11 +967,12 @@ function calcularGanadoresAutomatico() {
   state.ganadores = ganadores;
   state.diagnosticoGanadores = faltantes;
   state.ajustesAsignacion = ajustes;
-  guardarEstado();
+  if (!await guardarEstado()) return false;
   renderResultadoCalculo();
   renderListaGanadores();
   renderEstadoSorteo();
   mostrarToast(`Se asignaron ${ganadores.length} premios.`);
+  return true;
 }
 
 function renderResultadoCalculo() {
@@ -978,13 +1028,13 @@ function renderDiagnosticoFaltantes() {
   `;
 }
 
-function borrarGanadores() {
+async function borrarGanadores() {
   if (!state.ganadores.length) return mostrarToast("No hay ganadores para borrar.");
   if (!confirm("¿Borrar únicamente la lista calculada de ganadores?")) return;
   state.ganadores = [];
   state.ajustesAsignacion = [];
   state.diagnosticoGanadores = [];
-  guardarEstado();
+  if (!await guardarEstado()) return;
   renderResultadoCalculo();
   renderListaGanadores();
   renderEstadoSorteo();
@@ -1128,7 +1178,6 @@ function cargarCamposConfiguracion() {
   document.getElementById("cfg-restricciones").value = state.restricciones;
   document.getElementById("nombre-sorteo").value = state.nombreSorteo;
   document.getElementById("input-resultados").value = state.resultadosLoteria.map(r => r.oficial).join("\n");
-  document.getElementById("cfg-password").value = "";
   renderResultadoCalculo();
 }
 
@@ -1148,7 +1197,7 @@ document.getElementById("file-logo").addEventListener("change", event => {
   reader.readAsDataURL(file);
 });
 
-function guardarConfiguracion() {
+async function guardarConfiguracion() {
   const min = Number(document.getElementById("cfg-min").value);
   const max = Number(document.getElementById("cfg-max").value);
   const numPremios = Number(document.getElementById("cfg-premios").value);
@@ -1165,12 +1214,10 @@ function guardarConfiguracion() {
   state.requisitosEntrega = document.getElementById("cfg-requisitos-entrega").value.trim();
   state.avisos = document.getElementById("cfg-avisos").value.trim();
   state.restricciones = document.getElementById("cfg-restricciones").value.trim();
-  const nuevaPassword = document.getElementById("cfg-password").value.trim();
-  if (nuevaPassword) state.password = nuevaPassword;
   recalcularRangoResultados();
   state.ganadores = [];
-  guardarEstado();
-  calcularGanadoresAutomatico();
+  if (!await guardarEstado()) return;
+  await calcularGanadoresAutomatico();
   renderIdentidad();
   renderInformacionEntrega();
   renderEstadoSorteo();
@@ -1185,13 +1232,13 @@ function importarTodo(event) {
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const data = JSON.parse(String(reader.result));
       if (!data || typeof data !== "object") throw new Error("Formato inválido");
       if (!confirm("Esta acción reemplazará los datos actuales con el respaldo. ¿Continuar?")) return;
       state = normalizarEstado(data);
-      guardarEstado();
+      if (!await guardarEstado()) return;
       renderIdentidad();
       renderInformacionEntrega();
       renderEstadoSorteo();
@@ -1208,13 +1255,11 @@ function importarTodo(event) {
   reader.readAsText(file, "UTF-8");
 }
 
-function resetearTodo() {
+async function resetearTodo() {
   if (!confirm("¿Eliminar todos los boletos, resultados, ganadores y configuración?")) return;
   localStorage.removeItem(STORAGE_KEY);
-  sessionStorage.removeItem("rifa_admin_ok");
   state = structuredClone(estadoInicial);
-  guardarEstado();
-  location.reload();
+  if (await guardarEstado()) location.reload();
 }
 
 function descargarArchivo(content, filename, type) {
@@ -1334,24 +1379,30 @@ function imprimirExpediente() {
 
 async function init() {
   cargarEstado();
-  const estadoRemoto = await cargarEstadoRemoto();
-  if (estadoRemoto === "empty") {
-    const tieneDatosLocales = state.boletos.length > 0 ||
-      state.resultadosLoteria.length > 0 ||
-      Boolean(state.nombreSorteo || state.fechaEntrega || state.requisitosEntrega || state.avisos || state.restricciones);
-    if (tieneDatosLocales) {
-      await publicarEstadoRemoto();
-    } else {
-      actualizarAvisoSincronizacion("La base compartida está vacía. Los datos se sincronizarán cuando se agregue información.", "warning");
+  datosLocalesPendientes = structuredClone(state);
+  await cargarEstadoRemoto();
+
+  if (sessionStorage.getItem("rifa_admin_ok") === "1") {
+    try {
+      const sesion = await fetch(ADMIN_AUTH_API, { credentials: "same-origin", cache: "no-store" });
+      if (sesion.ok) {
+        const estadoAdmin = await cargarEstadoRemoto(true);
+        if (estadoAdmin === "error") {
+          await fetch(ADMIN_AUTH_API, { method: "DELETE", credentials: "same-origin" });
+          sessionStorage.removeItem("rifa_admin_ok");
+          state = estadoPublicoLocal(datosLocalesPendientes);
+        }
+      } else {
+        sessionStorage.removeItem("rifa_admin_ok");
+        state = estadoPublicoLocal(datosLocalesPendientes);
+      }
+    } catch (error) {
+      console.warn("No se pudo restaurar la sesión de administración.", error);
+      sessionStorage.removeItem("rifa_admin_ok");
+      state = estadoPublicoLocal(datosLocalesPendientes);
     }
   }
-  if (
-    state.resultadosLoteria.length &&
-    state.boletos.length &&
-    state.ganadores.length !== state.config.numPremios
-  ) {
-    // La lista se recalcula únicamente desde Administración.
-  }
+
   renderIdentidad();
   renderInformacionEntrega();
   renderEstadoSorteo();
@@ -1367,22 +1418,40 @@ async function init() {
 
   setInterval(async () => {
     const autenticado = sessionStorage.getItem("rifa_admin_ok") === "1";
-    if (autenticado) return;
-    const cargado = await cargarEstadoRemoto();
-    if (cargado === "loaded") {
-      renderIdentidad();
-      renderInformacionEntrega();
-      renderEstadoSorteo();
-      renderTablaBoletos();
-      renderListaGanadores();
-      renderResultadoCalculo();
-      if (
-        state.resultadosLoteria.length &&
-        state.boletos.length &&
-        state.ganadores.length !== state.config.numPremios
-      ) {
-        // Conserva la lista remota publicada sin recalcularla en la vista pública.
+    if (autenticado) {
+      try {
+        const respuesta = await fetch(`${STATE_API}?admin=1`, {
+          credentials: "same-origin",
+          cache: "no-store"
+        });
+        if (respuesta.status === 401) {
+          sessionStorage.removeItem("rifa_admin_ok");
+          actualizarVistaAdmin();
+          await cargarEstadoRemoto();
+          renderEstadoSincronizacionPublica();
+          return;
+        }
+        if (!respuesta.ok) throw new Error(`El servidor respondió ${respuesta.status}.`);
+        const etagActual = respuesta.headers.get("etag");
+        if (etagActual !== estadoRemotoETag && !actualizacionAdminPendiente) {
+          actualizacionAdminPendiente = true;
+          document.getElementById("cargar-cambios-compartidos").classList.remove("hidden");
+          actualizarAvisoSincronizacion(
+            "Hay cambios guardados por otro administrador. Cárgalos para continuar con la versión más reciente.",
+            "warning"
+          );
+        }
+      } catch (error) {
+        console.warn("No se pudo comprobar la versión compartida.", error);
+        actualizarAvisoSincronizacion("No se pudo comprobar si hay cambios recientes. Tu información local permanece intacta.", "error");
       }
+      return;
+    }
+
+    const etagAnterior = estadoRemotoETag;
+    const cargado = await cargarEstadoRemoto();
+    if (cargado === "loaded" && estadoRemotoETag !== etagAnterior) {
+      renderEstadoSincronizacionPublica();
     }
   }, 10000);
 }
