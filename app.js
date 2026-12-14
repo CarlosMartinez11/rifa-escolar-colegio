@@ -250,6 +250,7 @@ async function cargarEstadoRemoto(admin = false) {
     if (admin && /sesión de administrador expiró/i.test(error.message)) {
       sessionStorage.removeItem("rifa_admin_ok");
     } else if (admin) {
+      state = normalizarEstado(datosLocalesPendientes || state);
       estadoRemotoETag = null;
       establecerAdminSoloLectura(true);
     } else if (!admin) {
@@ -263,7 +264,10 @@ async function cargarEstadoRemoto(admin = false) {
         10000
       );
     } else {
-      actualizarAvisoSincronizacion(error.message, "error");
+      actualizarAvisoSincronizacion(
+        admin ? error.message : "No se pudo actualizar la información compartida. Los datos podrían no estar actualizados.",
+        "error"
+      );
     }
     return "error";
   }
@@ -1592,7 +1596,10 @@ async function init() {
             8000
           );
         } else {
-          actualizarAvisoSincronizacion(error.message, "error");
+          actualizarAvisoSincronizacion(
+            "No se pudo actualizar la información compartida. Los datos podrían no estar actualizados.",
+            "error"
+          );
         }
       }
     } finally {
