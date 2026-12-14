@@ -251,15 +251,16 @@ async function guardarEstado(permitirInicializacion = false) {
     return false;
   }
 
-  const headers = { "Content-Type": "application/json" };
-  if (estadoRemotoETag) headers["If-Match"] = estadoRemotoETag;
-  else headers["If-None-Match"] = "*";
   try {
     const respuesta = await fetch(STATE_API, {
       method: "POST",
       credentials: "same-origin",
-      headers,
-      body: JSON.stringify({ state })
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        state,
+        expectedETag: estadoRemotoETag,
+        createIfEmpty: permitirInicializacion
+      })
     });
     if (respuesta.status === 409) {
       estadoEnConflicto = true;
@@ -319,7 +320,9 @@ async function cargarCambiosCompartidos(confirmar = true) {
     renderTablaBoletos();
     renderListaGanadores();
     renderResultadoCalculo();
-    mostrarToast("Datos compartidos actualizados.");
+    mostrarToast(cargado === "loaded"
+      ? "Datos compartidos actualizados."
+      : "La base compartida está vacía; se conservó la copia de este dispositivo.");
   }
 }
 

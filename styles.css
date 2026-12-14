@@ -350,7 +350,8 @@ tbody tr:last-child td{border-bottom:0}
 .toast{
   position:fixed;
   right:18px;
-  bottom:18px;
+  top:92px;
+  bottom:auto;
   z-index:50;
   max-width:calc(100% - 36px);
   border-radius:11px;
@@ -436,6 +437,7 @@ tbody tr:last-child td{border-bottom:0}
 }
 
 @media(max-width:760px){
+  .toast{top:220px;right:12px;left:12px;max-width:none}
   .confetti-piece{width:calc(var(--confetti-size,9px) * 1.12);height:calc(var(--confetti-size,9px) * 1.8)}
   .topbar__inner{align-items:flex-start;flex-direction:column;padding-block:12px}
   .brand__logo{width:46px;height:46px}
