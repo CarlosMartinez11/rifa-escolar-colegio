@@ -24,19 +24,19 @@ function createStore() {
 
 test("initial state creation requires an empty-base condition", async () => {
   const store = createStore();
-  const saved = await guardarEstadoConRevision(store, "state", '{"boletos":[]}', null, "*");
+  const saved = await guardarEstadoConRevision(store, "state", '{"boletos":[]}', null, true);
   assert.equal(saved.status, "saved");
 
-  const staleCreate = await guardarEstadoConRevision(store, "state", '{"boletos":[1]}', null, "*");
+  const staleCreate = await guardarEstadoConRevision(store, "state", '{"boletos":[1]}', null, true);
   assert.deepEqual(staleCreate, { status: "conflict", etag: saved.etag });
 });
 
 test("concurrent saves with the same ETag allow one write and reject the stale write", async () => {
   const store = createStore();
-  const initial = await guardarEstadoConRevision(store, "state", '{"boletos":[]}', null, "*");
+  const initial = await guardarEstadoConRevision(store, "state", '{"boletos":[]}', null, true);
   const outcomes = await Promise.all([
-    guardarEstadoConRevision(store, "state", '{"boletos":[1]}', initial.etag, null),
-    guardarEstadoConRevision(store, "state", '{"boletos":[2]}', initial.etag, null)
+    guardarEstadoConRevision(store, "state", '{"boletos":[1]}', initial.etag, false),
+    guardarEstadoConRevision(store, "state", '{"boletos":[2]}', initial.etag, false)
   ]);
 
   assert.equal(outcomes.filter(result => result.status === "saved").length, 1);

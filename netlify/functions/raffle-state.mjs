@@ -96,7 +96,7 @@ export async function getState(request, store = getStateStore()) {
   }, 200, etagHeaders(entry.etag));
 }
 
-async function saveState(request) {
+export async function saveState(request, store = getStateStore()) {
   if (!validarOrigen(request)) return respuestaJson({ error: "Origen no permitido." }, 403);
   if (!tieneSesionAdmin(request)) {
     return respuestaJson({ error: "La sesión de administrador expiró. Inicia sesión de nuevo." }, 401);
@@ -118,15 +118,25 @@ async function saveState(request) {
       !Array.isArray(state.boletos) || !Array.isArray(state.ganadores)) {
     return respuestaJson({ error: "El estado debe incluir las listas de boletos y ganadores." }, 400);
   }
+  const expectedETag = body.expectedETag === undefined
+    ? request.headers.get("if-match")
+    : body.expectedETag;
+  const createIfEmpty = body.createIfEmpty === undefined
+    ? request.headers.get("if-none-match") === "*"
+    : body.createIfEmpty;
+  if ((expectedETag !== null && typeof expectedETag !== "string") ||
+      typeof createIfEmpty !== "boolean") {
+    return respuestaJson({ error: "La versión del estado no es válida." }, 400);
+  }
 
   delete state.password;
   const serializedState = JSON.stringify(state);
   const result = await guardarEstadoConRevision(
-    getStateStore(),
+    store,
     STATE_KEY,
     serializedState,
-    request.headers.get("if-match"),
-    request.headers.get("if-none-match")
+    expectedETag,
+    createIfEmpty
   );
   if (result.status === "conflict") {
     return respuestaJson(
