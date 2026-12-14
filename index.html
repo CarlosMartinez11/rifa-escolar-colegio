@@ -12,7 +12,7 @@
   <meta property="og:description" content="Consulta los resultados oficiales de la rifa del Liceo Carl Ransom Rogers.">
   <meta property="og:image" content="assets/escudo-liceo.png">
   <title>Rifa escolar | Consulta de resultados</title>
-  <link rel="stylesheet" href="styles.css?v=38-top-notices">
+  <link rel="stylesheet" href="styles.css?v=39-admin-readonly">
 </head>
 <body>
   <header class="topbar">
@@ -83,6 +83,7 @@
         <div class="toolbar__actions sync-actions">
           <button id="cargar-cambios-compartidos" class="button button--secondary hidden" type="button" onclick="cargarCambiosCompartidos()">Cargar versión más reciente</button>
         </div>
+        <p id="admin-readonly-notice" class="notice notice--warning hidden" role="status">No se puede consultar la base compartida. Estás viendo el respaldo de este dispositivo; la edición y el guardado están deshabilitados hasta recuperar la conexión.</p>
         <div class="admin-document-action"><button class="button button--secondary" type="button" onclick="imprimirExpediente()">Imprimir expediente / Guardar como PDF</button></div>
         <div class="tabs card" role="tablist">
           <button class="tab active" id="tab-boletos" type="button" role="tab" onclick="mostrarTabAdmin('boletos')">Boletos vendidos</button>
@@ -168,6 +169,6 @@
   </dialog>
   <section id="print-dossier" class="print-dossier" aria-hidden="true"></section>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=40-admin-local-readonly"></script>
+  <script src="app.js?v=41-admin-readonly-notice"></script>
 </body>
 </html>

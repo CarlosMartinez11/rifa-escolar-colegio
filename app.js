@@ -188,6 +188,7 @@ function establecerAdminSoloLectura(soloLectura) {
   const controles = panel.querySelectorAll("button, input, select, textarea");
   const dialogo = document.getElementById("dialog-boleto");
   const controlesDialogo = dialogo.querySelectorAll("button, input, select, textarea");
+  document.getElementById("admin-readonly-notice").classList.toggle("hidden", !soloLectura);
 
   [...controles, ...controlesDialogo].forEach(control => {
     if (soloLectura && !controlesAdminOfflinePermitidos.has(control.id)) {
