@@ -62,6 +62,50 @@ function etagHeaders(etag) {
   return etag ? { ETag: etag } : {};
 }
 
+function resumenContextoBlobs() {
+  const rawContext = globalThis.netlifyBlobsContext || process.env.NETLIFY_BLOBS_CONTEXT;
+  let context = rawContext;
+  if (typeof rawContext === "string") {
+    try {
+      context = JSON.parse(Buffer.from(rawContext, "base64").toString("utf8"));
+    } catch {
+      context = null;
+    }
+  }
+  return {
+    configured: Boolean(rawContext),
+    hasSiteId: Boolean(context?.siteID),
+    hasToken: Boolean(context?.token)
+  };
+}
+
+export async function diagnoseStateStore(request, store) {
+  if (!validarOrigen(request)) return respuestaJson({ error: "Origen no permitido." }, 403);
+  if (!tieneSesionAdmin(request)) {
+    return respuestaJson({ error: "Se requiere iniciar sesión como administrador." }, 401);
+  }
+
+  const blobsContext = resumenContextoBlobs();
+  try {
+    const metadata = await (store || getStateStore()).getMetadata(STATE_KEY, {
+      consistency: "strong"
+    });
+    return respuestaJson({
+      runtime: process.version,
+      blobsContext,
+      storeReachable: true,
+      stateExists: Boolean(metadata?.etag)
+    });
+  } catch (error) {
+    console.error("Failed to inspect shared raffle store.", error);
+    return respuestaJson({
+      runtime: process.version,
+      blobsContext,
+      storeReachable: false
+    }, 503);
+  }
+}
+
 export async function getState(request, store = getStateStore()) {
   const isAdmin = new URL(request.url).searchParams.get("admin") === "1";
   if (isAdmin && !tieneSesionAdmin(request)) {
@@ -152,6 +196,9 @@ export async function saveState(request, store = getStateStore()) {
 export default async function handler(request) {
   if (request.method === "GET") {
     try {
+      if (new URL(request.url).searchParams.get("diagnostics") === "1") {
+        return await diagnoseStateStore(request);
+      }
       return await getState(request);
     } catch (error) {
       console.error("Failed to read shared raffle state.", error);

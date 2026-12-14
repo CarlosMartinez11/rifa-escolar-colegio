@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getState } from "../netlify/functions/raffle-state.mjs";
+import { diagnoseStateStore, getState } from "../netlify/functions/raffle-state.mjs";
 import { cookieSesionAdmin, crearSesionAdmin } from "../netlify/lib/admin-session.mjs";
 
 const originalSecret = process.env.RIFA_SESSION_SECRET;
@@ -74,6 +74,37 @@ test("conditional admin reads still require an authenticated session", async () 
   });
   const response = await getState(authorized, store);
   assert.equal(response.status, 304);
+});
+
+test("store diagnostics require admin authentication and only return metadata", async () => {
+  process.env.RIFA_SESSION_SECRET = "test-diagnostics-session-secret";
+  let metadataRead = false;
+  const store = {
+    async getMetadata() {
+      metadataRead = true;
+      return null;
+    }
+  };
+  const request = new Request("https://example.test/api/raffle-state?diagnostics=1");
+  const unauthorized = await diagnoseStateStore(request, store);
+  assert.equal(unauthorized.status, 401);
+  assert.equal(metadataRead, false);
+
+  const cookie = cookieSesionAdmin(
+    new Request("https://example.test/api/raffle-state"),
+    crearSesionAdmin()
+  ).split(";")[0];
+  const authorized = new Request(request.url, {
+    headers: { Origin: "https://example.test", Cookie: cookie }
+  });
+  const response = await diagnoseStateStore(authorized, store);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    runtime: process.version,
+    blobsContext: { configured: false, hasSiteId: false, hasToken: false },
+    storeReachable: true,
+    stateExists: false
+  });
 });
 
 test.after(() => {
