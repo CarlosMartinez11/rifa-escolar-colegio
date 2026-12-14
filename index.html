@@ -12,7 +12,7 @@
   <meta property="og:description" content="Consulta los resultados oficiales de la rifa del Liceo Carl Ransom Rogers.">
   <meta property="og:image" content="assets/escudo-liceo.png">
   <title>Rifa escolar | Consulta de resultados</title>
-  <link rel="stylesheet" href="styles.css?v=35-shared-admin">
+  <link rel="stylesheet" href="styles.css?v=36-simple-sync">
 </head>
 <body>
   <header class="topbar">
@@ -73,11 +73,15 @@
         <form id="form-login"><label for="admin-password">Contraseña de administrador</label><input id="admin-password" type="password" autocomplete="current-password" required><button class="button button--primary" type="submit">Entrar</button></form>
       </div>
       <div id="admin-panel" class="hidden">
-        <div class="admin-heading"><div><p class="eyebrow">Panel de administración</p><h1>Gestión de la rifa</h1></div><button class="button button--ghost" type="button" onclick="cerrarSesionAdmin()">Cerrar sesión</button></div>
-        <div id="aviso-sincronizacion" class="notice sync-notice" role="status" aria-live="polite">Comprobando la conexión con la base compartida…</div>
+        <div class="admin-heading">
+          <div><p class="eyebrow">Panel de administración</p><h1>Gestión de la rifa</h1></div>
+          <div class="toolbar__actions admin-heading__actions">
+            <button id="guardar-compartido" class="button button--primary" type="button" onclick="guardarDesdeEncabezado()">Guardar cambios</button>
+            <button class="button button--ghost" type="button" onclick="cerrarSesionAdmin()">Cerrar sesión</button>
+          </div>
+        </div>
         <div class="toolbar__actions sync-actions">
-          <button id="cargar-cambios-compartidos" class="button button--secondary hidden" type="button" onclick="cargarCambiosCompartidos()">Cargar cambios de otro administrador</button>
-          <button id="publicar-respaldo-local" class="button button--primary hidden" type="button" onclick="publicarRespaldoLocal()">Iniciar base compartida con este dispositivo</button>
+          <button id="cargar-cambios-compartidos" class="button button--secondary hidden" type="button" onclick="cargarCambiosCompartidos()">Cargar versión más reciente</button>
         </div>
         <div class="admin-document-action"><button class="button button--secondary" type="button" onclick="imprimirExpediente()">Imprimir expediente / Guardar como PDF</button></div>
         <div class="tabs card" role="tablist">
@@ -164,6 +168,6 @@
   </dialog>
   <section id="print-dossier" class="print-dossier" aria-hidden="true"></section>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-  <script src="app.js?v=35-shared-admin"></script>
+  <script src="app.js?v=36-simple-sync"></script>
 </body>
 </html>

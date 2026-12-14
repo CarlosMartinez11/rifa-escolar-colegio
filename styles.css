@@ -309,10 +309,8 @@ tbody tr:last-child td{border-bottom:0}
 .checkbox-row input{width:auto}
 .checkbox-row label{margin:0}
 .notice{margin-top:14px;border-radius:11px;padding:12px 14px;background:#effaf3;color:#166534}
-.sync-notice{margin:14px 0}
-.sync-notice--warning{background:#fff8e6;color:#754800;border:1px solid #e8c66c}
-.sync-notice--error{background:#fff1f0;color:#9b1c1c;border:1px solid #efb4ad}
-.sync-notice--success{background:#effaf3;color:#166534;border:1px solid #b7e0c3}
+.admin-heading__actions{align-items:center}
+.sync-actions{margin:-10px 0 16px}
 .calculation{margin-top:18px}
 .calculation-row{
   display:grid;
@@ -446,6 +444,8 @@ tbody tr:last-child td{border-bottom:0}
   .nav__button{flex:1 0 auto}
   .main{padding-top:24px}
   .hero,.section-heading,.admin-heading{align-items:flex-start;flex-direction:column}
+  .admin-heading__actions{width:100%}
+  .admin-heading__actions .button{flex:1}
   .hero h1,.section-heading h1,.admin-heading h1,.login-card h1{font-size:34px}
   .search-form__row{grid-template-columns:1fr}
   .search-form__row .button{min-height:52px}

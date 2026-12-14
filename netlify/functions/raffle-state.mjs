@@ -62,13 +62,29 @@ function etagHeaders(etag) {
   return etag ? { ETag: etag } : {};
 }
 
-async function getState(request) {
+export async function getState(request, store = getStateStore()) {
   const isAdmin = new URL(request.url).searchParams.get("admin") === "1";
   if (isAdmin && !tieneSesionAdmin(request)) {
     return respuestaJson({ error: "Se requiere iniciar sesión como administrador." }, 401);
   }
 
-  const entry = await getStateStore().getWithMetadata(STATE_KEY, {
+  const requestedETag = request.headers.get("if-none-match");
+  if (requestedETag) {
+    const metadata = await store.getMetadata(STATE_KEY, { consistency: "strong" });
+    if (metadata?.etag && requestedETag === metadata.etag) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          "Cache-Control": "no-store",
+          "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+          "X-Content-Type-Options": "nosniff",
+          ETag: metadata.etag
+        }
+      });
+    }
+  }
+
+  const entry = await store.getWithMetadata(STATE_KEY, {
     type: "json",
     consistency: "strong"
   });

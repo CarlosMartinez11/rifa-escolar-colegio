@@ -15,9 +15,9 @@ La aplicación utiliza una sesión firmada por el servidor y una cookie `HttpOnl
 
 Netlify Blobs conserva el estado completo de la rifa. Los administradores autenticados pueden consultar y editar todos los boletos, titulares, teléfonos, fechas de pago, responsables de cobro, resultados, ganadores y configuración. La consulta pública recibe únicamente los campos necesarios para identificar boletos y mostrar premios; no recibe datos personales.
 
-El primer administrador que tenga el respaldo completo debe iniciar sesión en **Administración** y seleccionar **Iniciar base compartida con este dispositivo**. Es una acción explícita que publica el estado local inicial; no se hace automáticamente. Después, los administradores de otros dispositivos iniciarán sesión con la misma contraseña y verán la información compartida.
+El primer administrador que tenga el respaldo completo debe iniciar sesión en **Administración** y pulsar el botón superior **Iniciar base compartida**. Es una acción explícita que publica el estado local inicial; no se hace automáticamente. Después, los administradores de otros dispositivos iniciarán sesión con la misma contraseña y verán la información compartida.
 
-Los cambios se guardan en la base remota antes de mostrarse como guardados. La aplicación conserva una copia local y rechaza escrituras basadas en una versión desactualizada. Si otra persona guarda primero, aparece **Cargar cambios de otro administrador**; carga la versión más reciente antes de volver a editar para evitar sobrescribir cambios ajenos. El panel comprueba periódicamente si existe una actualización.
+El botón **Guardar cambios**, en la parte superior de Administración, guarda y comparte los datos del apartado abierto. Los cambios se guardan en la base remota antes de mostrarse como guardados. La aplicación revisa automáticamente si hay actualizaciones y las carga en los demás dispositivos; muestra un aviso breve al actualizar. Si se está editando un formulario, espera para no borrar lo capturado. Si dos personas guardan a la vez, protege la versión más reciente y ofrece cargarla antes de volver a editar.
 
 No se deben incluir datos de personas que no deban ser accesibles a todos los administradores que comparten la contraseña. Antes de borrar datos locales o cambiar de dispositivo, exporta un respaldo desde el panel.
 
