@@ -31,6 +31,14 @@ let cambiosFormularioPendientes = false;
 let estadoCompartidoJSON = null;
 let ultimoAvisoSincronizacion = "";
 let comprobandoCambiosRemotos = false;
+const controlesAdminDeshabilitados = new Map();
+const controlesAdminOfflinePermitidos = new Set([
+  "tab-boletos",
+  "tab-resultados",
+  "tab-ganadores",
+  "tab-config",
+  "cerrar-sesion"
+]);
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -50,12 +58,12 @@ function numeroValido(value) {
   return /^\d{1,5}$/.test(String(value).trim()) && Number(value) >= 0 && Number(value) <= 99999;
 }
 
-function mostrarToast(mensaje) {
+function mostrarToast(mensaje, duracion = 3200) {
   const toast = document.getElementById("toast");
   toast.textContent = mensaje;
   toast.classList.remove("hidden");
   clearTimeout(mostrarToast.timer);
-  mostrarToast.timer = setTimeout(() => toast.classList.add("hidden"), 3200);
+  mostrarToast.timer = setTimeout(() => toast.classList.add("hidden"), duracion);
 }
 
 function normalizarEstado(data) {
@@ -175,6 +183,26 @@ function renderEstadoSincronizacionPublica() {
   renderResultadoCalculo();
 }
 
+function establecerAdminSoloLectura(soloLectura) {
+  const panel = document.getElementById("admin-panel");
+  const controles = panel.querySelectorAll("button, input, select, textarea");
+  const dialogo = document.getElementById("dialog-boleto");
+  const controlesDialogo = dialogo.querySelectorAll("button, input, select, textarea");
+
+  [...controles, ...controlesDialogo].forEach(control => {
+    if (soloLectura && !controlesAdminOfflinePermitidos.has(control.id)) {
+      if (!controlesAdminDeshabilitados.has(control)) {
+        controlesAdminDeshabilitados.set(control, control.disabled);
+      }
+      control.disabled = true;
+    } else if (!soloLectura && controlesAdminDeshabilitados.has(control)) {
+      control.disabled = controlesAdminDeshabilitados.get(control);
+      controlesAdminDeshabilitados.delete(control);
+    }
+  });
+  panel.dataset.soloLectura = String(soloLectura);
+}
+
 async function cargarEstadoRemoto(admin = false) {
   try {
     const respuesta = await fetch(`${STATE_API}${admin ? "?admin=1" : ""}`, {
@@ -195,6 +223,7 @@ async function cargarEstadoRemoto(admin = false) {
     if (respuestaEstado.empty) {
       if (!admin) state = estadoPublicoLocal(datosLocalesPendientes || state);
       if (admin) {
+        establecerAdminSoloLectura(false);
         state = normalizarEstado(datosLocalesPendientes || estadoInicial);
         estadoCompartidoJSON = null;
         document.getElementById("cargar-cambios-compartidos").classList.add("hidden");
@@ -211,6 +240,7 @@ async function cargarEstadoRemoto(admin = false) {
     }
     state = normalizarEstado(respuestaEstado.state);
     if (admin) {
+      establecerAdminSoloLectura(false);
       etagCompartidoPendiente = null;
       estadoCompartidoJSON = JSON.stringify(state);
       document.getElementById("guardar-compartido").textContent = "Guardar cambios";
@@ -219,12 +249,22 @@ async function cargarEstadoRemoto(admin = false) {
   } catch (error) {
     if (admin && /sesión de administrador expiró/i.test(error.message)) {
       sessionStorage.removeItem("rifa_admin_ok");
+    } else if (admin) {
+      estadoRemotoETag = null;
+      establecerAdminSoloLectura(true);
     } else if (!admin) {
       state = estadoPublicoLocal(datosLocalesPendientes || state);
     }
     estadoRemotoDisponible = false;
     console.warn("No se pudo cargar la base compartida.", error);
-    actualizarAvisoSincronizacion(error.message, "error");
+    if (admin && !/sesión de administrador expiró/i.test(error.message)) {
+      mostrarToast(
+        "Tu sesión de administrador sigue activa, pero no se pudo cargar la base compartida. El panel queda en solo lectura y muestra el respaldo de este dispositivo.",
+        10000
+      );
+    } else {
+      actualizarAvisoSincronizacion(error.message, "error");
+    }
     return "error";
   }
 }
@@ -351,6 +391,7 @@ async function sincronizarAdminAutomaticamente(respuestaEstado, etagNuevo) {
   state = normalizarEstado(respuestaEstado.state);
   estadoRemotoETag = etagNuevo;
   estadoRemotoDisponible = true;
+  establecerAdminSoloLectura(false);
   estadoRemotoVacio = false;
   estadoEnConflicto = false;
   etagCompartidoPendiente = null;
@@ -511,11 +552,6 @@ document.getElementById("form-login").addEventListener("submit", async event => 
     sessionStorage.setItem("rifa_admin_ok", "1");
     input.value = "";
     const resultado = await cargarEstadoRemoto(true);
-    if (resultado === "error") {
-      await fetch(ADMIN_AUTH_API, { method: "DELETE", credentials: "same-origin" });
-      sessionStorage.removeItem("rifa_admin_ok");
-      return;
-    }
     actualizarVistaAdmin();
     renderIdentidad();
     renderInformacionEntrega();
@@ -523,6 +559,13 @@ document.getElementById("form-login").addEventListener("submit", async event => 
     renderTablaBoletos();
     renderListaGanadores();
     renderResultadoCalculo();
+    establecerAdminSoloLectura(resultado === "error");
+    if (resultado === "error") {
+      mostrarToast(
+        "Contraseña aceptada. La base compartida no responde; el panel queda en solo lectura y muestra el respaldo de este dispositivo.",
+        10000
+      );
+    }
   } catch (error) {
     console.warn("No se pudo iniciar sesión con el servidor.", error);
     mostrarToast("No se pudo conectar con el acceso de administración.");
@@ -570,6 +613,9 @@ function renderTablaBoletos() {
       </td>
     </tr>
   `).join("") : `<tr><td colspan="8" class="empty-state">No se encontraron boletos para “${escapeHtml(consulta)}”.</td></tr>`;
+  if (document.getElementById("admin-panel").dataset.soloLectura === "true") {
+    establecerAdminSoloLectura(true);
+  }
 }
 
 function limpiarBusquedaBoletos() {
@@ -1473,9 +1519,7 @@ async function init() {
       if (sesion.ok) {
         const estadoAdmin = await cargarEstadoRemoto(true);
         if (estadoAdmin === "error") {
-          await fetch(ADMIN_AUTH_API, { method: "DELETE", credentials: "same-origin" });
-          sessionStorage.removeItem("rifa_admin_ok");
-          state = estadoPublicoLocal(datosLocalesPendientes);
+          establecerAdminSoloLectura(true);
         }
       } else {
         sessionStorage.removeItem("rifa_admin_ok");
@@ -1514,7 +1558,13 @@ async function init() {
     try {
       const version = await consultarVersionRemota(autenticado);
       if (autenticado) {
-        if (!version.unchanged) {
+        if (version.empty) {
+          estadoRemotoDisponible = true;
+          estadoRemotoVacio = true;
+          estadoRemotoETag = null;
+          establecerAdminSoloLectura(false);
+          document.getElementById("guardar-compartido").textContent = "Iniciar base compartida";
+        } else if (!version.unchanged) {
           await sincronizarAdminAutomaticamente(version, version.etag);
         }
       } else if (!version.unchanged && version.state) {
@@ -1533,7 +1583,17 @@ async function init() {
         renderEstadoSincronizacionPublica();
       } else {
         console.warn("No se pudo comprobar si hay cambios compartidos.", error);
-        actualizarAvisoSincronizacion(error.message, "error");
+        if (autenticado) {
+          estadoRemotoDisponible = false;
+          estadoRemotoETag = null;
+          establecerAdminSoloLectura(true);
+          mostrarToast(
+            "La sesión sigue activa, pero no se pudo consultar la base compartida. El panel queda en solo lectura.",
+            8000
+          );
+        } else {
+          actualizarAvisoSincronizacion(error.message, "error");
+        }
       }
     } finally {
       comprobandoCambiosRemotos = false;
