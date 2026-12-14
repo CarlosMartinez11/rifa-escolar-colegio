@@ -26,7 +26,11 @@ let estadoRemotoETag = null;
 let estadoRemotoDisponible = false;
 let estadoRemotoVacio = false;
 let estadoEnConflicto = false;
-let actualizacionAdminPendiente = false;
+let etagCompartidoPendiente = null;
+let cambiosFormularioPendientes = false;
+let estadoCompartidoJSON = null;
+let ultimoAvisoSincronizacion = "";
+let comprobandoCambiosRemotos = false;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -157,10 +161,9 @@ function estadoPublicoLocal(estado) {
 }
 
 function actualizarAvisoSincronizacion(mensaje, tipo = "warning") {
-  const aviso = document.getElementById("aviso-sincronizacion");
-  if (!aviso) return;
-  aviso.textContent = mensaje;
-  aviso.className = `notice sync-notice sync-notice--${tipo}`;
+  if (tipo === "success" || mensaje === ultimoAvisoSincronizacion) return;
+  ultimoAvisoSincronizacion = mensaje;
+  mostrarToast(mensaje);
 }
 
 function renderEstadoSincronizacionPublica() {
@@ -193,12 +196,13 @@ async function cargarEstadoRemoto(admin = false) {
       if (!admin) state = estadoPublicoLocal(datosLocalesPendientes || state);
       if (admin) {
         state = normalizarEstado(datosLocalesPendientes || estadoInicial);
+        estadoCompartidoJSON = null;
         document.getElementById("cargar-cambios-compartidos").classList.add("hidden");
+        document.getElementById("guardar-compartido").textContent = "Iniciar base compartida";
         actualizarAvisoSincronizacion(
-          "La base compartida está vacía. Revisa este respaldo local y publícalo una sola vez para iniciar la red de administradores.",
+          "La base compartida está vacía. Iníciala desde el dispositivo que conserva todos los datos.",
           "warning"
         );
-        document.getElementById("publicar-respaldo-local").classList.remove("hidden");
       }
       return "empty";
     }
@@ -207,12 +211,9 @@ async function cargarEstadoRemoto(admin = false) {
     }
     state = normalizarEstado(respuestaEstado.state);
     if (admin) {
-      actualizacionAdminPendiente = false;
-      document.getElementById("publicar-respaldo-local").classList.add("hidden");
-      actualizarAvisoSincronizacion(
-        "Base compartida cargada. Los cambios guardados aquí estarán disponibles para los demás administradores.",
-        "success"
-      );
+      etagCompartidoPendiente = null;
+      estadoCompartidoJSON = JSON.stringify(state);
+      document.getElementById("guardar-compartido").textContent = "Guardar cambios";
     }
     return "loaded";
   } catch (error) {
@@ -240,7 +241,7 @@ async function guardarEstado(permitirInicializacion = false) {
       estadoEnConflicto
         ? "Hay cambios de otro administrador. Carga la versión compartida antes de seguir editando."
         : estadoRemotoVacio
-          ? "La base compartida sigue vacía. Iníciala con el botón correspondiente antes de guardar más cambios."
+          ? "La base compartida está vacía. Usa el botón superior para iniciarla."
         : "No se guardaron los cambios en la base compartida. Verifica tu conexión y vuelve a iniciar sesión.",
       "error"
     );
@@ -282,11 +283,10 @@ async function guardarEstado(permitirInicializacion = false) {
     estadoRemotoETag = respuesta.headers.get("etag");
     estadoRemotoVacio = false;
     estadoEnConflicto = false;
+    estadoCompartidoJSON = JSON.stringify(state);
+    cambiosFormularioPendientes = false;
+    etagCompartidoPendiente = null;
     document.getElementById("cargar-cambios-compartidos").classList.add("hidden");
-    actualizarAvisoSincronizacion(
-      "Guardado en la base compartida; los demás administradores ya pueden cargar estos cambios.",
-      "success"
-    );
     return true;
   } catch (error) {
     estadoRemotoDisponible = false;
@@ -300,14 +300,6 @@ async function guardarEstado(permitirInicializacion = false) {
   }
 }
 
-async function publicarRespaldoLocal() {
-  if (!confirm("¿Publicar los datos de este dispositivo como base compartida para todos los administradores? Esta acción incluye nombres, teléfonos y datos de pago.")) return;
-  if (await guardarEstado(true)) {
-    document.getElementById("publicar-respaldo-local").classList.add("hidden");
-    mostrarToast("La base compartida se inició correctamente.");
-  }
-}
-
 async function cargarCambiosCompartidos(confirmar = true) {
   if (confirmar && !confirm("Se reemplazarán los datos de este dispositivo con la versión compartida. Los cambios locales no guardados podrían perderse. ¿Continuar?")) return;
   const cargado = await cargarEstadoRemoto(true);
@@ -318,11 +310,8 @@ async function cargarCambiosCompartidos(confirmar = true) {
       console.warn("No se pudo actualizar el respaldo local.", error);
     }
     document.getElementById("cargar-cambios-compartidos").classList.add("hidden");
-    if (cargado === "loaded") {
-      document.getElementById("publicar-respaldo-local").classList.add("hidden");
-    }
     estadoEnConflicto = false;
-    actualizacionAdminPendiente = false;
+    cambiosFormularioPendientes = false;
     actualizarVistaAdmin();
     renderIdentidad();
     renderInformacionEntrega();
@@ -330,6 +319,97 @@ async function cargarCambiosCompartidos(confirmar = true) {
     renderTablaBoletos();
     renderListaGanadores();
     renderResultadoCalculo();
+    mostrarToast("Datos compartidos actualizados.");
+  }
+}
+
+function renderEstadoAdminCompartido() {
+  renderIdentidad();
+  renderInformacionEntrega();
+  renderEstadoSorteo();
+  renderTablaBoletos();
+  renderListaGanadores();
+  renderResultadoCalculo();
+  cargarCamposConfiguracion();
+}
+
+async function sincronizarAdminAutomaticamente(respuestaEstado, etagNuevo) {
+  if (!respuestaEstado || respuestaEstado.empty || !respuestaEstado.state || !etagNuevo) return;
+  if (document.getElementById("dialog-boleto").open ||
+      cambiosFormularioPendientes ||
+      (estadoCompartidoJSON !== null && JSON.stringify(state) !== estadoCompartidoJSON)) {
+    if (etagCompartidoPendiente !== etagNuevo) {
+      etagCompartidoPendiente = etagNuevo;
+      mostrarToast("Hay cambios nuevos. Guarda lo que estás editando antes de actualizar.");
+    }
+    return;
+  }
+
+  state = normalizarEstado(respuestaEstado.state);
+  estadoRemotoETag = etagNuevo;
+  estadoRemotoDisponible = true;
+  estadoRemotoVacio = false;
+  estadoEnConflicto = false;
+  etagCompartidoPendiente = null;
+  estadoCompartidoJSON = JSON.stringify(state);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    console.warn("No se pudo actualizar el respaldo local.", error);
+  }
+  renderEstadoAdminCompartido();
+  mostrarToast("Datos actualizados desde otro administrador.");
+}
+
+async function consultarVersionRemota(admin = false) {
+  const headers = {};
+  if (estadoRemotoETag) headers["If-None-Match"] = estadoRemotoETag;
+  const respuesta = await fetch(`${STATE_API}${admin ? "?admin=1" : ""}`, {
+    credentials: "same-origin",
+    cache: "no-store",
+    headers
+  });
+  if (respuesta.status === 401 && admin) {
+    throw new Error("La sesión de administrador expiró. Inicia sesión de nuevo.");
+  }
+  if (respuesta.status === 304) return { unchanged: true };
+  if (!respuesta.ok) throw new Error(`El servidor respondió ${respuesta.status}.`);
+  const body = await respuesta.json();
+  return {
+    etag: respuesta.headers.get("etag"),
+    empty: Boolean(body.empty),
+    state: body.state
+  };
+}
+
+async function guardarDesdeEncabezado() {
+  const boton = document.getElementById("guardar-compartido");
+  boton.disabled = true;
+  try {
+    if (estadoRemotoVacio) {
+      if (!confirm("La base compartida está vacía. ¿Iniciarla con los datos de este dispositivo? Confirma que aquí está el respaldo completo.")) return;
+      if (await guardarEstado(true)) {
+        boton.textContent = "Guardar cambios";
+        mostrarToast("La base compartida se inició correctamente.");
+      }
+      return;
+    }
+    if (document.getElementById("dialog-boleto").open) {
+      const formulario = document.getElementById("form-boleto");
+      if (formulario.reportValidity()) await guardarBoleto();
+      return;
+    }
+    if (!document.getElementById("admin-tab-config").classList.contains("hidden")) {
+      await guardarConfiguracion();
+      return;
+    }
+    if (!document.getElementById("admin-tab-resultados").classList.contains("hidden")) {
+      await guardarResultados();
+      return;
+    }
+    if (await guardarEstado()) mostrarToast("Cambios guardados y compartidos.");
+  } finally {
+    boton.disabled = false;
   }
 }
 
@@ -539,8 +619,8 @@ async function eliminarBoleto(index) {
   mostrarToast("Boleto eliminado.");
 }
 
-document.getElementById("form-boleto").addEventListener("submit", async event => {
-  event.preventDefault();
+async function guardarBoleto(event) {
+  if (event) event.preventDefault();
   const indexText = document.getElementById("boleto-index").value;
   const numeroA = document.getElementById("boleto-a").value.trim();
   const numeroB = document.getElementById("boleto-b").value.trim();
@@ -570,7 +650,9 @@ document.getElementById("form-boleto").addEventListener("submit", async event =>
   renderTablaBoletos();
   cerrarDialogoBoleto();
   mostrarToast("Boleto guardado.");
-});
+}
+
+document.getElementById("form-boleto").addEventListener("submit", guardarBoleto);
 
 function parseCSV(texto) {
   texto = String(texto).replace(/^\uFEFF/, "");
@@ -1411,49 +1493,49 @@ async function init() {
   renderResultadoCalculo();
   mostrarSeccion("consulta");
 
+  document.getElementById("admin-panel").addEventListener("input", event => {
+    if (event.target.id !== "buscar-boletos" && event.target.type !== "file") {
+      cambiosFormularioPendientes = true;
+    }
+  });
+
   const inputFolio = document.getElementById("input-folio");
   inputFolio.addEventListener("input", () => {
     inputFolio.value = inputFolio.value.replace(/\D/g, "").slice(0, 4);
   });
 
   setInterval(async () => {
+    if (comprobandoCambiosRemotos) return;
+    comprobandoCambiosRemotos = true;
     const autenticado = sessionStorage.getItem("rifa_admin_ok") === "1";
-    if (autenticado) {
-      try {
-        const respuesta = await fetch(`${STATE_API}?admin=1`, {
-          credentials: "same-origin",
-          cache: "no-store"
-        });
-        if (respuesta.status === 401) {
-          sessionStorage.removeItem("rifa_admin_ok");
-          actualizarVistaAdmin();
-          await cargarEstadoRemoto();
-          renderEstadoSincronizacionPublica();
-          return;
+    try {
+      const version = await consultarVersionRemota(autenticado);
+      if (autenticado) {
+        if (!version.unchanged) {
+          await sincronizarAdminAutomaticamente(version, version.etag);
         }
-        if (!respuesta.ok) throw new Error(`El servidor respondió ${respuesta.status}.`);
-        const etagActual = respuesta.headers.get("etag");
-        if (etagActual !== estadoRemotoETag && !actualizacionAdminPendiente) {
-          actualizacionAdminPendiente = true;
-          document.getElementById("cargar-cambios-compartidos").classList.remove("hidden");
-          actualizarAvisoSincronizacion(
-            "Hay cambios guardados por otro administrador. Cárgalos para continuar con la versión más reciente.",
-            "warning"
-          );
-        }
-      } catch (error) {
-        console.warn("No se pudo comprobar la versión compartida.", error);
-        actualizarAvisoSincronizacion("No se pudo comprobar si hay cambios recientes. Tu información local permanece intacta.", "error");
+      } else if (!version.unchanged && version.state) {
+        state = normalizarEstado(version.state);
+        estadoRemotoETag = version.etag;
+        estadoRemotoDisponible = true;
+        estadoRemotoVacio = false;
+        renderEstadoSincronizacionPublica();
+        mostrarToast("Resultados actualizados.");
       }
-      return;
+    } catch (error) {
+      if (autenticado && /sesión de administrador expiró/i.test(error.message)) {
+        sessionStorage.removeItem("rifa_admin_ok");
+        actualizarVistaAdmin();
+        await cargarEstadoRemoto();
+        renderEstadoSincronizacionPublica();
+      } else {
+        console.warn("No se pudo comprobar si hay cambios compartidos.", error);
+        actualizarAvisoSincronizacion(error.message, "error");
+      }
+    } finally {
+      comprobandoCambiosRemotos = false;
     }
-
-    const etagAnterior = estadoRemotoETag;
-    const cargado = await cargarEstadoRemoto();
-    if (cargado === "loaded" && estadoRemotoETag !== etagAnterior) {
-      renderEstadoSincronizacionPublica();
-    }
-  }, 10000);
+  }, 5000);
 }
 
 init();
